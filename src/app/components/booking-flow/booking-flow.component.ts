@@ -229,6 +229,20 @@ export class BookingFlowComponent implements OnInit, AfterViewInit, OnDestroy {
     });
 
     this.loadCatalogAndRentalPackages();
+
+    if (isPlatformBrowser(this.platformId)) {
+      const savedLat = localStorage.getItem('rentron_current_lat') || localStorage.getItem('latitude');
+      const savedLng = localStorage.getItem('rentron_current_lng') || localStorage.getItem('longitude');
+      const savedAddr = localStorage.getItem('rentron_current_address') || localStorage.getItem('FullAddress') || localStorage.getItem('title');
+      if (savedLat && savedLng) {
+        this.pickupLat = parseFloat(savedLat);
+        this.pickupLng = parseFloat(savedLng);
+      }
+      if (savedAddr && (!this.pickupLocation || this.pickupLocation === 'Current Location')) {
+        this.pickupLocation = savedAddr;
+      }
+    }
+
     this.detectCurrentLocation();
     this.placesSub = this.googleMapService.places.subscribe(p => {
       this.googlePlacesSuggestions = p || [];
@@ -692,11 +706,11 @@ export class BookingFlowComponent implements OnInit, AfterViewInit, OnDestroy {
   // DESTINATION SEARCH & SUGGESTIONS
   // ==========================================
   
-    detectCurrentLocation(): void {
-    if (isPlatformBrowser(this.platformId) && navigator.geolocation) {
-      const handlePickupSuccess = async (pos: GeolocationPosition) => {
-        this.pickupLat = pos.coords.latitude;
-        this.pickupLng = pos.coords.longitude;
+  detectCurrentLocation(): void {
+    if (isPlatformBrowser(this.platformId)) {
+      this.googleMapService.getCurrentPositionRobust().then(async (pos) => {
+        this.pickupLat = pos.latitude;
+        this.pickupLng = pos.longitude;
         try {
           const place = await this.googleMapService.getPlaceDetails(this.pickupLat, this.pickupLng, this.googleApiKey);
           if (place && place.address) {
@@ -712,22 +726,9 @@ export class BookingFlowComponent implements OnInit, AfterViewInit, OnDestroy {
         if (this.map) {
           this.map.setView([this.pickupLat, this.pickupLng], 15);
         }
-      };
-
-      navigator.geolocation.getCurrentPosition(
-        handlePickupSuccess,
-        (err) => {
-          console.warn('GPS high accuracy failed in booking flow, falling back to network location:', err);
-          navigator.geolocation.getCurrentPosition(
-            handlePickupSuccess,
-            () => {
-              this.pickupLocation = 'Current Location';
-            },
-            { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 }
-          );
-        },
-        { enableHighAccuracy: true, timeout: 6000, maximumAge: 120000 }
-      );
+      }).catch((err) => {
+        console.warn('GPS detection failed in booking flow:', err);
+      });
     }
   }
 
@@ -779,9 +780,14 @@ loadBookingSettingsAndMapKey(): void {
     this.destinationLocation = place.address || place.title;
     this.destinationSearchQuery = place.title;
     this.isSelectingDestination = false;
-    this.hasConfirmedDestination = false;
     this.googlePlacesSuggestions = [];
-    this.currentStep = 'CONFIRM_LOCATION_MAP';
+
+    if (this.activeCategory === 'OUTSTATION') {
+      this.hasConfirmedDestination = true;
+    } else {
+      this.hasConfirmedDestination = false;
+      this.currentStep = 'CONFIRM_LOCATION_MAP';
+    }
 
     if (place.lat && place.lng) {
       this.destLat = place.lat;
@@ -1489,29 +1495,35 @@ loadBookingSettingsAndMapKey(): void {
   requestLocationAccess(): void {
     if (isPlatformBrowser(this.platformId)) {
       localStorage.setItem('rentron_location_asked', 'true');
-      if (navigator.geolocation) {
-        navigator.geolocation.getCurrentPosition(
-          (pos) => {
-            this.pickupLat = pos.coords.latitude;
-            this.pickupLng = pos.coords.longitude;
-            this.pickupLocation = 'Current Location (' + pos.coords.latitude.toFixed(4) + ', ' + pos.coords.longitude.toFixed(4) + ')';
-            this.showLocationPermissionModal = false;
-            this.showContactPickerModal = true;
-            if (this.map) {
-              this.map.setView([this.pickupLat, this.pickupLng], 15);
-              this.plotPickupMarker();
-              this.drawRouteOnMap();
-            }
-          },
-          () => {
-            this.showLocationPermissionModal = false;
-            this.showContactPickerModal = true;
+      this.googleMapService.getCurrentPositionRobust().then(async (pos) => {
+        this.pickupLat = pos.latitude;
+        this.pickupLng = pos.longitude;
+        try {
+          const place = await this.googleMapService.getPlaceDetails(this.pickupLat, this.pickupLng, this.googleApiKey);
+          if (place && place.address) {
+            this.pickupLocation = place.address;
+          } else {
+            this.pickupLocation = 'Current Location (' + pos.latitude.toFixed(4) + ', ' + pos.longitude.toFixed(4) + ')';
           }
-        );
-      } else {
+        } catch {
+          this.pickupLocation = 'Current Location (' + pos.latitude.toFixed(4) + ', ' + pos.longitude.toFixed(4) + ')';
+        }
         this.showLocationPermissionModal = false;
         this.showContactPickerModal = true;
-      }
+        if (this.googleMap) {
+          this.googleMap.panTo({ lat: this.pickupLat, lng: this.pickupLng });
+          this.plotGooglePickupMarker();
+        }
+        if (this.map) {
+          this.map.setView([this.pickupLat, this.pickupLng], 15);
+          this.plotPickupMarker();
+          this.drawRouteOnMap();
+        }
+      }).catch((err) => {
+        console.warn('Location request error in booking flow:', err);
+        this.showLocationPermissionModal = false;
+        this.showContactPickerModal = true;
+      });
     }
   }
 

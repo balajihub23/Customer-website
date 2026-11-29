@@ -140,12 +140,12 @@ export class HomeComponent implements OnInit, OnDestroy {
     }
 
     // 2. Automatically detect device current GPS coordinates with robust mobile fallback
-    if (navigator.geolocation) {
+    if (isPlatformBrowser(this.platformId)) {
       this.isDetectingGPS = true;
-      const handleLocationSuccess = async (pos: GeolocationPosition) => {
+      this.googleMapService.getCurrentPositionRobust().then(async (pos) => {
         this.isDetectingGPS = false;
-        const lat = pos.coords.latitude;
-        const lng = pos.coords.longitude;
+        const lat = pos.latitude;
+        const lng = pos.longitude;
         this.currentLat = lat;
         this.currentLng = lng;
 
@@ -169,30 +169,13 @@ export class HomeComponent implements OnInit, OnDestroy {
         } catch (e) {
           console.warn('Error reverse geocoding current location:', e);
         }
-      };
-
-      navigator.geolocation.getCurrentPosition(
-        handleLocationSuccess,
-        (err) => {
-          console.warn('High accuracy GPS timed out, trying cellular/wifi network location:', err.message);
-          navigator.geolocation.getCurrentPosition(
-            handleLocationSuccess,
-            (fallbackErr) => {
-              this.isDetectingGPS = false;
-              console.warn('Network location also unavailable:', fallbackErr.message);
-              if (!this.selectedLocation || this.selectedLocation === 'Detecting location...') {
-                this.selectedLocation = 'Select Location';
-              }
-            },
-            { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 }
-          );
-        },
-        { enableHighAccuracy: true, timeout: 6000, maximumAge: 120000 }
-      );
-    } else {
-      if (!this.selectedLocation || this.selectedLocation === 'Detecting location...') {
-        this.selectedLocation = 'Select Location';
-      }
+      }).catch((err) => {
+        this.isDetectingGPS = false;
+        console.warn('Device GPS detection failed in home initialization:', err);
+        if (!this.selectedLocation || this.selectedLocation === 'Detecting location...') {
+          this.selectedLocation = 'Select Location';
+        }
+      });
     }
   }
 
@@ -342,7 +325,7 @@ export class HomeComponent implements OnInit, OnDestroy {
   }
 
   useCurrentGPSLocation(): void {
-    if (!isPlatformBrowser(this.platformId) || !navigator.geolocation) {
+    if (!isPlatformBrowser(this.platformId)) {
       if (this.recentLocations.length > 0) {
         this.selectLocationSuggestion(this.recentLocations[0]);
       }
@@ -350,9 +333,9 @@ export class HomeComponent implements OnInit, OnDestroy {
     }
 
     this.isDetectingGPS = true;
-    const handleGPSSuccess = async (pos: GeolocationPosition) => {
-      const lat = pos.coords.latitude;
-      const lng = pos.coords.longitude;
+    this.googleMapService.getCurrentPositionRobust().then(async (pos) => {
+      const lat = pos.latitude;
+      const lng = pos.longitude;
       this.currentLat = lat;
       this.currentLng = lng;
 
@@ -384,29 +367,16 @@ export class HomeComponent implements OnInit, OnDestroy {
 
       this.locationStep = 'adjust_map';
       setTimeout(() => this.initLeafletMap(), 200);
-    };
-
-    navigator.geolocation.getCurrentPosition(
-      handleGPSSuccess,
-      (err) => {
-        console.warn('High accuracy GPS timed out, falling back to network location:', err);
-        navigator.geolocation.getCurrentPosition(
-          handleGPSSuccess,
-          (fallbackErr) => {
-            console.warn('Network location also failed:', fallbackErr);
-            this.isDetectingGPS = false;
-            if (this.recentLocations.length > 0) {
-              this.selectLocationSuggestion(this.recentLocations[0]);
-            } else {
-              this.locationStep = 'adjust_map';
-              setTimeout(() => this.initLeafletMap(), 200);
-            }
-          },
-          { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 }
-        );
-      },
-      { enableHighAccuracy: true, timeout: 6000, maximumAge: 120000 }
-    );
+    }).catch((err) => {
+      console.warn('GPS location detection failed:', err);
+      this.isDetectingGPS = false;
+      if (this.recentLocations.length > 0) {
+        this.selectLocationSuggestion(this.recentLocations[0]);
+      } else {
+        this.locationStep = 'adjust_map';
+        setTimeout(() => this.initLeafletMap(), 200);
+      }
+    });
   }
 
   initLeafletMap(): void {

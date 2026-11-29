@@ -8,8 +8,10 @@
   background-color: var(--bg-primary, #f8fafc);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   color: var(--text-primary, #1e293b);
-  padding-bottom: 0px;
+  padding-bottom: 120px;
   overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   box-sizing: border-box;
   transition: background-color 0.25s ease, color 0.25s ease;
 }
@@ -110,7 +112,7 @@
 .map-view-section {
   position: relative;
   width: 100%;
-  height: 250px;
+  height: 200px;
   background: #e2e8f0;
   overflow: hidden;
 
@@ -257,7 +259,8 @@
 }
 
 /* ==================== DESTINATION SEARCH & SUGGESTIONS ==================== */
-.destination-search-section {
+.destination-search-section,
+.outstation-search-section {
   padding: 12px 14px 6px;
 
   .search-input-box {
@@ -1143,7 +1146,8 @@
     }
   }
 
-  .destination-search-section {
+  .destination-search-section,
+  .outstation-search-section {
     .search-input-box {
       background: #1e293b;
       border-color: #334155;
@@ -2489,9 +2493,9 @@
   margin-left: 8px;
 }
 
-/* ==================== REMOVE BOTTOM BLANK SPACE ==================== */
+/* ==================== BOTTOM CLEARANCE FOR STICKY CTA BUTTON ==================== */
 .booking-flow-viewport {
-  padding-bottom: 0px !important;
+  padding-bottom: 120px !important;
 }
 
 /* ==================== STOP ROW IN ROUTE CARD ==================== */
@@ -3443,6 +3447,12 @@
   }
 }
 
+.rentals-package-view {
+  width: 100%;
+  box-sizing: border-box;
+  padding-bottom: 120px;
+}
+
 .category-section-title-row {
   padding: 12px 16px 4px;
   h3 {
@@ -3667,6 +3677,10 @@
 
 /* Outstation Styles */
 .outstation-container {
+  width: 100%;
+  box-sizing: border-box;
+  padding-bottom: 120px;
+
   .popular-chips-container {
     padding: 16px;
 

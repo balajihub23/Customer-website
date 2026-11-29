@@ -173,6 +173,112 @@ export class GoogleMapService {
     return { lat: 12.9226, lng: 80.1275 };
   }
 
+  async ensureCordovaReady(): Promise<void> {
+    if (typeof window === 'undefined') return;
+    const win = window as any;
+    if (win.cordova && !win._rentronCordovaReady) {
+      await new Promise<void>((resolve) => {
+        const timeout = setTimeout(() => resolve(), 3000);
+        document.addEventListener('deviceready', () => {
+          win._rentronCordovaReady = true;
+          clearTimeout(timeout);
+          resolve();
+        }, { once: true });
+      });
+    }
+  }
+
+  async getCurrentPositionRobust(): Promise<{ latitude: number; longitude: number }> {
+    await this.ensureCordovaReady();
+
+    if (typeof window === 'undefined' || !navigator.geolocation) {
+      throw new Error('Geolocation unavailable');
+    }
+
+    const getWithWatch = (options: PositionOptions): Promise<GeolocationPosition> => {
+      return new Promise((resolve, reject) => {
+        let finished = false;
+        let watchId: number | null = null;
+
+        const cleanup = () => {
+          finished = true;
+          if (watchId !== null) {
+            try { navigator.geolocation.clearWatch(watchId); } catch (_) {}
+            watchId = null;
+          }
+        };
+
+        const timer = setTimeout(() => {
+          if (!finished) {
+            cleanup();
+            reject(new Error('Geolocation timeout'));
+          }
+        }, (options.timeout || 15000) + 1000);
+
+        // 1. Try getCurrentPosition
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            if (!finished && pos && pos.coords) {
+              clearTimeout(timer);
+              cleanup();
+              resolve(pos);
+            }
+          },
+          (err) => {
+            console.warn('getCurrentPosition error in customer robust geolocation:', err);
+          },
+          options
+        );
+
+        // 2. Concurrently watchPosition to capture immediate cached or updated native fix
+        try {
+          watchId = navigator.geolocation.watchPosition(
+            (pos) => {
+              if (!finished && pos && pos.coords && (pos.coords.latitude !== 0 || pos.coords.longitude !== 0)) {
+                clearTimeout(timer);
+                cleanup();
+                resolve(pos);
+              }
+            },
+            (err) => {
+              console.warn('watchPosition error in customer robust geolocation:', err);
+            },
+            options
+          );
+        } catch (e) {
+          console.warn('Unable to register watchPosition:', e);
+        }
+      });
+    };
+
+    let pos: GeolocationPosition | null = null;
+
+    // Stage 1: High accuracy GPS with 10-minute cache (returns Google Maps / Android fix immediately)
+    try {
+      pos = await getWithWatch({ enableHighAccuracy: true, timeout: 15000, maximumAge: 600000 });
+    } catch (e1) {
+      console.warn('High accuracy GPS attempt 1 failed:', e1);
+    }
+
+    // Stage 2: Fallback with relaxed accuracy
+    if (!pos) {
+      try {
+        pos = await getWithWatch({ enableHighAccuracy: false, timeout: 12000, maximumAge: 900000 });
+      } catch (e2) {
+        console.warn('Network location attempt 2 failed:', e2);
+      }
+    }
+
+    if (pos && pos.coords) {
+      return {
+        latitude: pos.coords.latitude,
+        longitude: pos.coords.longitude
+      };
+    }
+
+    throw new Error('Unable to retrieve device GPS location');
+  }
+
   async getPlaceDetails(lat: number, lng: number, apikey?: string): Promise<{ title: string; address: string; lat: number; lng: number }> {
     // 1. Try Google Maps Geocoder if loaded or if API key provided
     try {
@@ -189,7 +295,7 @@ export class GoogleMapService {
               let title = fullAddr.split(',')[0].trim();
               for (const comp of results[0].address_components || []) {
                 const types = comp.types || [];
-                if (types.includes('sublocality_level_1') || types.includes('neighborhood') || types.includes('locality')) {
+                if (types.includes('sublocality_level_1') || types.includes('sublocality') || types.includes('neighborhood') || types.includes('locality')) {
                   title = comp.long_name;
                   break;
                 }
@@ -209,16 +315,48 @@ export class GoogleMapService {
       console.warn('Google reverse geocode error:', e);
     }
 
-    // 2. High-Accuracy Fallback: OpenStreetMap Nominatim Reverse Geocoding
+    // 2. Fast BigDataCloud Reverse Geocode Client API (free, reliable, instant, no key required)
     try {
-      const resp = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1`, {
-        headers: { 'Accept': 'application/json' }
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3500);
+      const bdcResp = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lng}&localityLanguage=en`, {
+        signal: controller.signal
       });
+      clearTimeout(timer);
+      if (bdcResp.ok) {
+        const bdcData = await bdcResp.json();
+        if (bdcData) {
+          const locality = bdcData.locality || bdcData.city || '';
+          const sub = bdcData.principalSubdivision || '';
+          const title = locality || (bdcData.localityInfo?.administrative?.[0]?.name) || 'Current Location';
+          let full = '';
+          if (locality && sub) full = `${locality}, ${sub}, India`;
+          else if (locality) full = `${locality}, India`;
+          else full = bdcData.countryName || 'India';
+
+          if (title && full) {
+            return { title, address: full, lat, lng };
+          }
+        }
+      }
+    } catch (bdcErr) {
+      console.warn('BigDataCloud reverse geocode error:', bdcErr);
+    }
+
+    // 3. High-Accuracy Fallback: OpenStreetMap Nominatim Reverse Geocoding
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3500);
+      const resp = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1`, {
+        headers: { 'Accept': 'application/json' },
+        signal: controller.signal
+      });
+      clearTimeout(timer);
       if (resp.ok) {
         const data = await resp.json();
         if (data && data.display_name) {
           const a = data.address || {};
-          const title = a.suburb || a.neighbourhood || a.road || a.commercial || a.building || a.city_district || a.city || a.town || a.village || data.display_name.split(',')[0].trim();
+          const title = a.neighbourhood || a.suburb || a.road || a.commercial || a.building || a.city_district || a.city || a.town || a.village || data.display_name.split(',')[0].trim();
           return {
             title,
             address: data.display_name,
@@ -231,7 +369,7 @@ export class GoogleMapService {
       console.warn('Nominatim reverse geocode error:', err);
     }
 
-    // 3. Coordinate fallback
+    // 4. Coordinate fallback
     return {
       title: `Location (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
       address: `Latitude: ${lat.toFixed(5)}, Longitude: ${lng.toFixed(5)}`,

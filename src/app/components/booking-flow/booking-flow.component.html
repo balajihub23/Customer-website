@@ -232,18 +232,42 @@
     <div *ngIf="activeCategory === 'OUTSTATION'" class="outstation-container animate-fade-in">
       <!-- Destination Search section with Popular Chips (Screen 1) -->
       <div *ngIf="!hasConfirmedDestination" class="outstation-search-section">
-        <div class="search-input-box">
+        <div class="search-input-box" [class.focused]="isSelectingDestination">
           <span class="search-glass-icon">🔍</span>
           <input 
             type="text" 
             class="destination-input" 
             placeholder="Where are you going?" 
             [(ngModel)]="destinationSearchQuery"
+            (focus)="isSelectingDestination = true"
             (input)="onDestinationSearchChange()" />
+          <button *ngIf="destinationSearchQuery" class="clear-search-btn" (click)="clearDestination()">✕</button>
         </div>
 
-        <!-- Popular Destination Chips matching Figma Screenshot 2 -->
-        <div class="popular-chips-container">
+        <!-- Autocomplete Suggestions when user types in Outstation -->
+        <div *ngIf="destinationSearchQuery && destinationSearchQuery.trim().length > 0" class="suggestions-list-card animate-slide-up">
+          <div *ngIf="isSearchingPlaces" class="places-loading-row">
+            <span>Searching destinations...</span>
+          </div>
+
+          <div 
+            *ngFor="let item of googlePlacesSuggestions" 
+            class="suggestion-row" 
+            (click)="selectGooglePlace(item)">
+            <div class="sugg-icon-box">📍</div>
+            <div class="sugg-text-box">
+              <strong class="sugg-name">{{ item.title }}</strong>
+              <span class="sugg-details">{{ item.address }}</span>
+            </div>
+          </div>
+
+          <div *ngIf="!isSearchingPlaces && googlePlacesSuggestions.length === 0" class="places-empty-row">
+            <span>No matching destinations found for "{{ destinationSearchQuery }}"</span>
+          </div>
+        </div>
+
+        <!-- Popular Destination Chips matching Figma Screenshot 2 (Shown when not typing) -->
+        <div *ngIf="!destinationSearchQuery || destinationSearchQuery.trim().length === 0" class="popular-chips-container">
           <div class="chips-title">Popular Destinations</div>
           <div class="chips-list">
             <button 
