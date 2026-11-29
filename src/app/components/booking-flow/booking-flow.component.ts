@@ -581,7 +581,8 @@ export class BookingFlowComponent implements OnInit, AfterViewInit, OnDestroy {
       );
     }
     if (!selected) {
-      selected = available.find(v => v.code === 'PROD_SUV') || available[0];
+      // Default to Mini as requested
+      selected = available.find(v => v.code === 'PROD_MINI' || (v.name && v.name.toLowerCase().includes('mini'))) || available[0];
     }
     this.selectedVehicle = selected;
   }
@@ -693,30 +694,39 @@ export class BookingFlowComponent implements OnInit, AfterViewInit, OnDestroy {
   
     detectCurrentLocation(): void {
     if (isPlatformBrowser(this.platformId) && navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        async (pos) => {
-          this.pickupLat = pos.coords.latitude;
-          this.pickupLng = pos.coords.longitude;
-          try {
-            const place = await this.googleMapService.getPlaceDetails(this.pickupLat, this.pickupLng, this.googleApiKey);
-            if (place && place.address) {
-              this.pickupLocation = place.address;
-            }
-          } catch {
-            this.pickupLocation = 'Current Location';
+      const handlePickupSuccess = async (pos: GeolocationPosition) => {
+        this.pickupLat = pos.coords.latitude;
+        this.pickupLng = pos.coords.longitude;
+        try {
+          const place = await this.googleMapService.getPlaceDetails(this.pickupLat, this.pickupLng, this.googleApiKey);
+          if (place && place.address) {
+            this.pickupLocation = place.address;
           }
-          if (this.googleMap) {
-            this.googleMap.panTo({ lat: this.pickupLat, lng: this.pickupLng });
-            this.plotGooglePickupMarker();
-          }
-          if (this.map) {
-            this.map.setView([this.pickupLat, this.pickupLng], 15);
-          }
-        },
-        () => {
+        } catch {
           this.pickupLocation = 'Current Location';
+        }
+        if (this.googleMap) {
+          this.googleMap.panTo({ lat: this.pickupLat, lng: this.pickupLng });
+          this.plotGooglePickupMarker();
+        }
+        if (this.map) {
+          this.map.setView([this.pickupLat, this.pickupLng], 15);
+        }
+      };
+
+      navigator.geolocation.getCurrentPosition(
+        handlePickupSuccess,
+        (err) => {
+          console.warn('GPS high accuracy failed in booking flow, falling back to network location:', err);
+          navigator.geolocation.getCurrentPosition(
+            handlePickupSuccess,
+            () => {
+              this.pickupLocation = 'Current Location';
+            },
+            { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 }
+          );
         },
-        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+        { enableHighAccuracy: true, timeout: 6000, maximumAge: 120000 }
       );
     }
   }
@@ -969,7 +979,7 @@ loadBookingSettingsAndMapKey(): void {
     if (available.length > 0) {
       const isCurrentValid = this.selectedVehicle && available.some(v => v.id === this.selectedVehicle?.id);
       if (!isCurrentValid) {
-        const defaultCar = available.find(v => (v.category || '').toUpperCase() === 'SEDAN') || available[0];
+        const defaultCar = available.find(v => v.code === 'PROD_MINI' || (v.name && v.name.toLowerCase().includes('mini'))) || available.find(v => (v.category || '').toUpperCase() === 'SEDAN') || available[0];
         this.selectedVehicle = defaultCar;
       }
     }
@@ -1300,6 +1310,7 @@ loadBookingSettingsAndMapKey(): void {
       this.applyNearbyDriversToVehicles(this.nearbyActiveDrivers);
     }
     this.recalculateAuthoritativeQuote();
+    this.cdr.detectChanges();
   }
 
   openVehicleInfo(v: DynamicVehicleCard, e: Event): void {
@@ -1680,60 +1691,10 @@ loadBookingSettingsAndMapKey(): void {
           }
         };
 
-        // If Online payment chosen, launch Razorpay checkout modal
-        if (this.paymentMode === 'Online') {
-          const openRzp = (orderData?: any) => {
-            try {
-              const options: any = {
-                key: orderData?.keyId || this.razorpayKey || 'rzp_test_mGa2SfsXusZ9u7',
-                amount: orderData?.amount || Math.round(this.selectedVehicle!.fare * 100),
-                currency: orderData?.currency || 'INR',
-                name: 'Rentron',
-                description: 'Ride Booking #' + (b.bookingNumber || b.id),
-                prefill: {
-                  name: this.rideRecipient === 'OTHER' ? this.recipientContactName : 'Customer',
-                  contact: this.rideRecipient === 'OTHER' ? this.recipientContactPhone : '9876543213',
-                  email: 'test11@gmail.com'
-                },
-                theme: { color: '#f59e0b' },
-                handler: (rzpResp: any) => {
-                  this.bookingService.verifyPaymentSignature({
-                    bookingId: b.id,
-                    razorpayOrderId: rzpResp.razorpay_order_id || (orderData?.orderId || 'order_mock'),
-                    razorpayPaymentId: rzpResp.razorpay_payment_id || 'pay_mock',
-                    razorpaySignature: rzpResp.razorpay_signature || 'sig_mock'
-                  }).subscribe({
-                    next: () => postBookingNav(b),
-                    error: () => postBookingNav(b)
-                  });
-                },
-                modal: {
-                  ondismiss: () => {
-                    postBookingNav(b);
-                  }
-                }
-              };
-              if (orderData?.orderId && !orderData.orderId.startsWith('order_rzp_')) {
-                options.order_id = orderData.orderId;
-              }
-              const rzp = new (window as any).Razorpay(options);
-              rzp.open();
-            } catch (err) {
-              console.warn('Razorpay open fallback:', err);
-              postBookingNav(b);
-            }
-          };
-
-          this.loadRazorpayScript().then(() => {
-            this.bookingService.createRazorpayOrder(b.id).subscribe({
-              next: (rzpRes) => openRzp(rzpRes?.data || rzpRes),
-              error: () => openRzp()
-            });
-          });
-        } else {
-          // Cash ride
-          postBookingNav(b);
-        }
+        // Per user requirement: Do NOT collect payment upfront before driver accepts.
+        // Whether Cash or Online/UPI, dispatch the booking and navigate to live tracking/radar.
+        // If Online/UPI is selected, payment will be collected once a nearby driver accepts the ride.
+        postBookingNav(b);
       },
       error: (err) => {
         this.isBookingSubmitting = false;

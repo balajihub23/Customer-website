@@ -82,7 +82,11 @@
     <!-- STEP 1: Enter Work Site Location View (Figma Screen 2) -->
     <div *ngIf="locationStep === 'search'" class="location-search-full-screen animate-fade-in">
       <header class="location-search-header">
-        <button class="btn-back" (click)="showLocationModal = false">←</button>
+        <button class="btn-back" (click)="showLocationModal = false" title="Back">
+          <svg class="h-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18"/>
+          </svg>
+        </button>
         <h2>Enter Work Site Location</h2>
         <span class="spacer"></span>
       </header>
@@ -170,7 +174,11 @@
     <!-- STEP 2: Interactive Leaflet Map View & Change Location Sheet -->
     <div *ngIf="locationStep === 'adjust_map' || locationStep === 'confirm_details'"
       class="map-sheet-container animate-fade-in">
-      <button class="close-sheet-btn" (click)="showLocationModal = false">✕</button>
+      <button class="close-sheet-btn" (click)="showLocationModal = false" title="Close">
+        <svg class="h-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 18 18 6M6 6l12 12"/>
+        </svg>
+      </button>
 
       <!-- Real Interactive Leaflet Map Container -->
       <div class="map-view-wrapper">
@@ -179,7 +187,12 @@
         
 
         <!-- Recenter GPS Button -->
-        <button class="recenter-gps-btn" (click)="recenterMap()" title="Recenter Map">🎯</button>
+        <button class="recenter-gps-btn" (click)="recenterMap()" title="Recenter Map">
+          <svg class="h-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M15 10.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/>
+            <path d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1 1 15 0Z"/>
+          </svg>
+        </button>
       </div>
 
       <!-- Location Bottom Sheet -->

@@ -44,7 +44,11 @@
   <!-- Step 2: Verify OTP Screen -->
   <div *ngIf="step === 'otp'" class="auth-card otp-step">
     <div class="auth-header">
-      <button class="back-btn" (click)="goBack()">←</button>
+      <button class="back-btn" (click)="goBack()" title="Back">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18"/>
+        </svg>
+      </button>
     </div>
 
     <!-- WebSocket Test OTP Banner -->
@@ -83,7 +87,11 @@
   <!-- Step 3: Create Profile Screen -->
   <div *ngIf="step === 'profile'" class="auth-card profile-step">
     <div class="auth-header">
-      <button class="back-btn" (click)="goBack()">←</button>
+      <button class="back-btn" (click)="goBack()" title="Back">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18"/>
+        </svg>
+      </button>
     </div>
 
     <h1 class="auth-heading">Create your profile</h1>

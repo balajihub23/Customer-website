@@ -518,9 +518,15 @@ export class TrackComponent implements OnInit, AfterViewInit, OnDestroy {
     document.head.appendChild(script);
   }
 
+  payOnline(): void {
+    this.processPayment('ONLINE');
+  }
+
   processPayment(mode?: 'ONLINE' | 'CASH'): void {
     const paymentMode = mode || this.selectedPaymentMode;
-    const finalAmount = (this.booking?.finalFare || this.booking?.totalAmount || this.booking?.estimatedFare || 274) + this.selectedDriverTip;
+    const isCompleted = this.radarState === 'PAY_FOR_RIDE';
+    const tip = isCompleted ? this.selectedDriverTip : 0;
+    const finalAmount = (this.booking?.finalFare || this.booking?.totalAmount || this.booking?.estimatedFare || 243) + tip;
 
     if (paymentMode === 'CASH') {
       alert('Please pay exact cash of ₹' + finalAmount + ' directly to driver. Driver will confirm receipt on their device.');
@@ -556,13 +562,27 @@ export class TrackComponent implements OnInit, AfterViewInit, OnDestroy {
                   razorpaySignature: response.razorpay_signature || 'mock_sig'
                 }).subscribe({
                   next: () => {
-                    this.radarState = 'PAYMENT_DONE';
-                    setTimeout(() => {
-                      this.radarState = 'RATING';
-                    }, 1200);
+                    if (this.booking) {
+                      this.booking.paymentStatus = 'PAID';
+                    }
+                    if (this.radarState === 'PAY_FOR_RIDE') {
+                      this.radarState = 'PAYMENT_DONE';
+                      setTimeout(() => {
+                        this.radarState = 'RATING';
+                      }, 1200);
+                    } else {
+                      alert('Payment of ₹' + finalAmount + ' completed successfully via UPI / Razorpay!');
+                    }
                   },
                   error: () => {
-                    this.radarState = 'RATING';
+                    if (this.booking) {
+                      this.booking.paymentStatus = 'PAID';
+                    }
+                    if (this.radarState === 'PAY_FOR_RIDE') {
+                      this.radarState = 'RATING';
+                    } else {
+                      alert('Payment confirmed!');
+                    }
                   }
                 });
               }

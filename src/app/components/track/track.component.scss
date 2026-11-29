@@ -2,7 +2,7 @@
   min-height: 100vh;
   background-color: var(--bg-primary, #f8fafc);
   color: var(--text-primary, #0f172a);
-  padding-bottom: 74px;
+  padding-bottom: calc(76px + env(safe-area-inset-bottom, 16px));
   position: relative;
   display: flex;
   flex-direction: column;
@@ -1407,14 +1407,30 @@
 
       .action-link-pill {
         flex: 1;
-        height: 40px;
+        height: 38px;
         border: 1px solid #cbd5e1;
         background: #ffffff;
-        border-radius: 10px;
+        border-radius: 9px;
         font-size: 12px;
         font-weight: 700;
         color: #475569;
         cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        transition: all 0.15s ease;
+
+        svg {
+          width: 15px;
+          height: 15px;
+          color: #64748b;
+        }
+
+        &:hover, &:active {
+          background: #f8fafc;
+          border-color: #94a3b8;
+        }
       }
     }
   }

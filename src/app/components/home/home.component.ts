@@ -139,50 +139,55 @@ export class HomeComponent implements OnInit, OnDestroy {
       this.selectedLocation = 'Detecting location...';
     }
 
-    // 2. Automatically detect device current GPS coordinates
+    // 2. Automatically detect device current GPS coordinates with robust mobile fallback
     if (navigator.geolocation) {
       this.isDetectingGPS = true;
-      navigator.geolocation.getCurrentPosition(
-        async (pos) => {
-          this.isDetectingGPS = false;
-          const lat = pos.coords.latitude;
-          const lng = pos.coords.longitude;
-          this.currentLat = lat;
-          this.currentLng = lng;
+      const handleLocationSuccess = async (pos: GeolocationPosition) => {
+        this.isDetectingGPS = false;
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        this.currentLat = lat;
+        this.currentLng = lng;
 
-          try {
-            const place = await this.googleMapService.getPlaceDetails(lat, lng, this.googleApiKey);
-            if (place && (place.title || place.address)) {
-              this.selectedLocation = place.title || place.address;
-              this.workSiteDetails.address = place.address;
-              this.workSiteDetails.completeAddress = place.address;
-              this.workSiteDetails.landmark = place.title;
+        try {
+          const place = await this.googleMapService.getPlaceDetails(lat, lng, this.googleApiKey);
+          if (place && (place.title || place.address)) {
+            this.selectedLocation = place.title || place.address;
+            this.workSiteDetails.address = place.address;
+            this.workSiteDetails.completeAddress = place.address;
+            this.workSiteDetails.landmark = place.title;
 
-              localStorage.setItem('rentron_current_lat', lat.toString());
-              localStorage.setItem('rentron_current_lng', lng.toString());
-              localStorage.setItem('rentron_current_address', place.address);
-              localStorage.setItem('rentron_current_title', place.title);
-              localStorage.setItem('latitude', lat.toString());
-              localStorage.setItem('longitude', lng.toString());
-              localStorage.setItem('title', place.title);
-              localStorage.setItem('FullAddress', place.address);
-            }
-          } catch (e) {
-            console.warn('Error reverse geocoding current location:', e);
+            localStorage.setItem('rentron_current_lat', lat.toString());
+            localStorage.setItem('rentron_current_lng', lng.toString());
+            localStorage.setItem('rentron_current_address', place.address);
+            localStorage.setItem('rentron_current_title', place.title);
+            localStorage.setItem('latitude', lat.toString());
+            localStorage.setItem('longitude', lng.toString());
+            localStorage.setItem('title', place.title);
+            localStorage.setItem('FullAddress', place.address);
           }
-        },
-        (err) => {
-          this.isDetectingGPS = false;
-          console.warn('GPS location detection skipped or unavailable:', err.message);
-          if (!this.selectedLocation || this.selectedLocation === 'Detecting location...') {
-            this.selectedLocation = 'Select Location';
-          }
-        },
-        {
-          enableHighAccuracy: true,
-          timeout: 10000,
-          maximumAge: 60000
+        } catch (e) {
+          console.warn('Error reverse geocoding current location:', e);
         }
+      };
+
+      navigator.geolocation.getCurrentPosition(
+        handleLocationSuccess,
+        (err) => {
+          console.warn('High accuracy GPS timed out, trying cellular/wifi network location:', err.message);
+          navigator.geolocation.getCurrentPosition(
+            handleLocationSuccess,
+            (fallbackErr) => {
+              this.isDetectingGPS = false;
+              console.warn('Network location also unavailable:', fallbackErr.message);
+              if (!this.selectedLocation || this.selectedLocation === 'Detecting location...') {
+                this.selectedLocation = 'Select Location';
+              }
+            },
+            { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 }
+          );
+        },
+        { enableHighAccuracy: true, timeout: 6000, maximumAge: 120000 }
       );
     } else {
       if (!this.selectedLocation || this.selectedLocation === 'Detecting location...') {
@@ -345,57 +350,62 @@ export class HomeComponent implements OnInit, OnDestroy {
     }
 
     this.isDetectingGPS = true;
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const lat = pos.coords.latitude;
-        const lng = pos.coords.longitude;
-        this.currentLat = lat;
-        this.currentLng = lng;
+    const handleGPSSuccess = async (pos: GeolocationPosition) => {
+      const lat = pos.coords.latitude;
+      const lng = pos.coords.longitude;
+      this.currentLat = lat;
+      this.currentLng = lng;
 
-        // Perform reverse geocoding to resolve real human-readable place and full address
-        const place = await this.googleMapService.getPlaceDetails(lat, lng);
-        this.isDetectingGPS = false;
+      // Perform reverse geocoding to resolve real human-readable place and full address
+      const place = await this.googleMapService.getPlaceDetails(lat, lng, this.googleApiKey);
+      this.isDetectingGPS = false;
 
-        const gpsItem: LocationItem = {
-          name: place.title,
-          details: place.address,
-          lat: lat,
-          lng: lng
-        };
+      const gpsItem: LocationItem = {
+        name: place.title,
+        details: place.address,
+        lat: lat,
+        lng: lng
+      };
 
-        this.searchQuery = place.address;
-        this.workSiteDetails.address = place.address;
-        this.workSiteDetails.completeAddress = place.address;
-        this.workSiteDetails.landmark = place.title;
-        this.selectedLocation = place.address;
-        this.addLocationToRecent(gpsItem);
+      this.searchQuery = place.address;
+      this.workSiteDetails.address = place.address;
+      this.workSiteDetails.completeAddress = place.address;
+      this.workSiteDetails.landmark = place.title;
+      this.selectedLocation = place.address;
+      this.addLocationToRecent(gpsItem);
 
-        // Persist to localStorage for booking flow and customer session
-        if (isPlatformBrowser(this.platformId)) {
-          localStorage.setItem('rentron_current_lat', lat.toString());
-          localStorage.setItem('rentron_current_lng', lng.toString());
-          localStorage.setItem('rentron_current_address', place.address);
-          localStorage.setItem('rentron_current_title', place.title);
-        }
-
-        this.locationStep = 'adjust_map';
-        setTimeout(() => this.initLeafletMap(), 150);
-      },
-      (err) => {
-        console.warn('Geolocation error:', err);
-        this.isDetectingGPS = false;
-        if (this.recentLocations.length > 0) {
-          this.selectLocationSuggestion(this.recentLocations[0]);
-        } else {
-          this.locationStep = 'adjust_map';
-          setTimeout(() => this.initLeafletMap(), 150);
-        }
-      },
-      {
-        enableHighAccuracy: true,
-        timeout: 10000,
-        maximumAge: 0
+      // Persist to localStorage for booking flow and customer session
+      if (isPlatformBrowser(this.platformId)) {
+        localStorage.setItem('rentron_current_lat', lat.toString());
+        localStorage.setItem('rentron_current_lng', lng.toString());
+        localStorage.setItem('rentron_current_address', place.address);
+        localStorage.setItem('rentron_current_title', place.title);
       }
+
+      this.locationStep = 'adjust_map';
+      setTimeout(() => this.initLeafletMap(), 200);
+    };
+
+    navigator.geolocation.getCurrentPosition(
+      handleGPSSuccess,
+      (err) => {
+        console.warn('High accuracy GPS timed out, falling back to network location:', err);
+        navigator.geolocation.getCurrentPosition(
+          handleGPSSuccess,
+          (fallbackErr) => {
+            console.warn('Network location also failed:', fallbackErr);
+            this.isDetectingGPS = false;
+            if (this.recentLocations.length > 0) {
+              this.selectLocationSuggestion(this.recentLocations[0]);
+            } else {
+              this.locationStep = 'adjust_map';
+              setTimeout(() => this.initLeafletMap(), 200);
+            }
+          },
+          { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 }
+        );
+      },
+      { enableHighAccuracy: true, timeout: 6000, maximumAge: 120000 }
     );
   }
 
@@ -465,6 +475,13 @@ export class HomeComponent implements OnInit, OnDestroy {
         await this.updateAddressFromMarker(this.currentLat, this.currentLng);
       }
     });
+
+    setTimeout(() => {
+      if (this.googleMap && (window as any).google?.maps?.event) {
+        google.maps.event.trigger(this.googleMap, 'resize');
+        this.googleMap.setCenter(latLng);
+      }
+    }, 250);
   }
 
   private initLeafletMapFallback(el: HTMLElement): void {
@@ -522,6 +539,12 @@ export class HomeComponent implements OnInit, OnDestroy {
       marker.setLatLng(e.latlng);
       await this.updateAddressFromMarker(this.currentLat, this.currentLng);
     });
+
+    setTimeout(() => {
+      if (this.map && typeof this.map.invalidateSize === 'function') {
+        this.map.invalidateSize();
+      }
+    }, 250);
   }
 
   async updateAddressFromMarker(lat: number, lng: number): Promise<void> {

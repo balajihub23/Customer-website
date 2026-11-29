@@ -527,11 +527,6 @@ export class CustomerProfileComponent implements OnInit {
         });
       }
       this.currentView = 'MAIN';
-      setTimeout(() => {
-        if (typeof window !== 'undefined') {
-          window.location.reload();
-        }
-      }, 80);
     });
   }
 

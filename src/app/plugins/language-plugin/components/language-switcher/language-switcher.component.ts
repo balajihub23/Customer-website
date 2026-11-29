@@ -39,12 +39,6 @@ export class LanguageSwitcherComponent implements OnInit {
       this.globalAutoTranslate.forceReTranslate();
       this.languageChanged.emit(langCode);
       this.close();
-
-      setTimeout(() => {
-        if (typeof window !== 'undefined') {
-          window.location.reload();
-        }
-      }, 80);
     });
   }
 
