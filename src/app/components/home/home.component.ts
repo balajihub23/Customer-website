@@ -575,14 +575,18 @@ export class HomeComponent implements OnInit, OnDestroy {
       longitude: this.currentLng
     };
 
-    this.customerService.saveAddress(payload).subscribe({
-      next: () => {
-        this.showLocationModal = false;
-      },
-      error: () => {
-        this.showLocationModal = false;
-      }
-    });
+    if ((this.workSiteDetails as any).saveToSavedSites) {
+      this.customerService.saveAddress(payload).subscribe({
+        next: () => {
+          this.showLocationModal = false;
+        },
+        error: () => {
+          this.showLocationModal = false;
+        }
+      });
+    } else {
+      this.showLocationModal = false;
+    }
   }
 
   selectMachinery(id: string): void {

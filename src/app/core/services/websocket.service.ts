@@ -42,11 +42,19 @@ export class WebSocketService implements OnDestroy {
   private subCounter = 0;
   private reconnectTimer: any = null;
   private watchedBookingId: number | null = null;
+  private currentUserId?: number | string;
+  private stompConnected = false;
+  private heartbeatTimer: any = null;
+  private reconnectDelayMs = 3000;
+  private wakeListenersRegistered = false;
 
   bookingEvents$: Observable<BookingLifecycleEvent> = this.bookingEventSubject.asObservable();
 
   connect(userId?: number | string): void {
     if (!isPlatformBrowser(this.platformId)) return;
+
+    if (userId) this.currentUserId = userId;
+    this.registerWakeListeners();
 
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       return;
@@ -54,14 +62,14 @@ export class WebSocketService implements OnDestroy {
 
     const wsProtocol = this.baseUrl.startsWith('https') ? 'wss' : 'ws';
     const cleanBase = this.baseUrl.replace(/^https?:\/\//, '').replace(/\/$/, '');
-    
+
     // Primary Spring STOMP endpoint: /ws-rentron/websocket, fallback: /ws-rentron & driver gateway
     const candidateUrls: string[] = [
       `${wsProtocol}://${cleanBase}/ws-rentron/websocket`,
       `${wsProtocol}://${cleanBase}/ws-rentron`
     ];
 
-    if (!cleanBase.includes('driver.rentron.in')) {
+    if (!cleanBase.includes('driver.rentron.in') && !cleanBase.includes('localhost')) {
       candidateUrls.push(
         'wss://driver.rentron.in/rentron-gateway/rentron-svc-backend-1.0-SNAPSHOT/ws-rentron/websocket',
         'wss://driver.rentron.in/rentron-gateway/rentron-svc-backend-1.0-SNAPSHOT/ws-rentron'
@@ -75,58 +83,25 @@ export class WebSocketService implements OnDestroy {
         this.ws = new WebSocket(targetUrl);
 
         this.ws.onopen = () => {
-          console.log('[Rentron WS] Connected to:', targetUrl);
+          console.log('[Rentron WS] Transport connected to:', targetUrl);
+          this.stompConnected = false;
+          this.activeSubscriptions.clear();
 
           const token = this.authService.getToken();
           const authHeader = token ? `Authorization:Bearer ${token}\n` : '';
 
-          // Send STOMP CONNECT frame with JWT
+          // Send STOMP CONNECT; subscriptions wait for the CONNECTED frame so
+          // authentication is settled before touching guarded topics.
           const connectFrame = `CONNECT\naccept-version:1.1,1.0\nheart-beat:10000,10000\n${authHeader}\n\u0000`;
           this.ws?.send(connectFrame);
-
-          // Re-subscribe to active topics
-          if (this.watchedBookingId) {
-            this.sendSubscribe(`/topic/booking/${this.watchedBookingId}`);
-          }
-          this.sendSubscribe('/topic/drivers/status');
-          this.sendSubscribe('/topic/auth-otp');
-          if (userId) {
-            this.sendSubscribe(`/topic/user-events/${userId}`);
-          }
         };
 
         this.ws.onmessage = (event) => {
-          try {
-            const raw = event.data as string;
-            if (raw && raw.includes('{')) {
-              const jsonStart = raw.indexOf('{');
-              const jsonEnd = raw.lastIndexOf('}');
-              if (jsonStart !== -1 && jsonEnd !== -1) {
-                const jsonStr = raw.substring(jsonStart, jsonEnd + 1);
-                const data = JSON.parse(jsonStr);
-                if (data && (data.type === 'AUTH_OTP' || data.eventType === 'AUTH_OTP')) {
-                  this.authOtpSubject.next(data);
-                }
-
-                if (data && (data.eventType === 'DRIVER_ONLINE' || data.eventType === 'DRIVER_OFFLINE' || data.type === 'DRIVER_ONLINE' || data.type === 'DRIVER_OFFLINE' || (raw && raw.includes('/topic/drivers/status')))) {
-                  this.driverStatusSubject.next(data);
-                }
-
-                if (data && (data.eventType || data.bookingId || data.type)) {
-                  const mappedEvent: BookingLifecycleEvent = {
-                    eventId: data.eventId,
-                    bookingId: data.bookingId || (data.payload && data.payload.bookingId),
-                    eventType: data.eventType || data.type || data.status,
-                    timestamp: data.timestamp || new Date().toISOString(),
-                    version: data.version || '1.0',
-                    payload: data.payload || data
-                  };
-                  this.bookingEventSubject.next(mappedEvent);
-                }
-              }
-            }
-          } catch (err) {
-            console.error('[Rentron WS] Message parse error:', err);
+          const raw: string = typeof event.data === 'string' ? event.data : '';
+          if (!raw) return;
+          const frames = raw.split('\u0000').filter(f => f.trim().length > 0);
+          for (const frame of frames) {
+            this.handleStompFrame(frame);
           }
         };
 
@@ -141,12 +116,10 @@ export class WebSocketService implements OnDestroy {
 
         this.ws.onclose = () => {
           this.ws = null;
-          if (!this.reconnectTimer) {
-            this.reconnectTimer = setTimeout(() => {
-              this.reconnectTimer = null;
-              this.connect(userId);
-            }, 8000);
-          }
+          this.stompConnected = false;
+          this.activeSubscriptions.clear();
+          this.stopHeartbeat();
+          this.scheduleReconnect();
         };
       } catch (e) {
         candidateIndex++;
@@ -157,6 +130,118 @@ export class WebSocketService implements OnDestroy {
     };
 
     tryConnect(candidateUrls[0]);
+  }
+
+  private handleStompFrame(frame: string): void {
+    try {
+      const command = frame.split('\n', 1)[0].trim();
+
+      if (command === 'CONNECTED') {
+        console.log('[Rentron WS] STOMP session established');
+        this.stompConnected = true;
+        this.reconnectDelayMs = 3000;
+        this.startHeartbeat();
+        this.resubscribeAll();
+        return;
+      }
+
+      if (command === 'ERROR') {
+        console.error('[Rentron WS] STOMP ERROR frame from server:', frame);
+        return;
+      }
+
+      if (!frame.includes('{')) return;
+      const jsonStart = frame.indexOf('{');
+      const jsonEnd = frame.lastIndexOf('}');
+      if (jsonStart === -1 || jsonEnd === -1) return;
+
+      const data = JSON.parse(frame.substring(jsonStart, jsonEnd + 1));
+
+      if (data && (data.type === 'AUTH_OTP' || data.eventType === 'AUTH_OTP')) {
+        this.authOtpSubject.next(data);
+      }
+
+      if (data && (data.eventType === 'DRIVER_ONLINE' || data.eventType === 'DRIVER_OFFLINE' || data.type === 'DRIVER_ONLINE' || data.type === 'DRIVER_OFFLINE' || frame.includes('/topic/drivers/status'))) {
+        this.driverStatusSubject.next(data);
+      }
+
+      if (data && (data.eventType || data.bookingId || data.type)) {
+        const mappedEvent: BookingLifecycleEvent = {
+          eventId: data.eventId,
+          bookingId: data.bookingId || (data.payload && data.payload.bookingId),
+          eventType: data.eventType || data.type || data.status,
+          timestamp: data.timestamp || new Date().toISOString(),
+          version: data.version || '1.0',
+          payload: data.payload || data
+        };
+        this.bookingEventSubject.next(mappedEvent);
+      }
+    } catch (err) {
+      console.error('[Rentron WS] Frame parse error:', err);
+    }
+  }
+
+  private resubscribeAll(): void {
+    if (this.watchedBookingId) {
+      this.sendSubscribe(`/topic/booking/${this.watchedBookingId}`);
+    }
+    this.sendSubscribe('/topic/drivers/status');
+    this.sendSubscribe('/topic/auth-otp');
+    if (this.currentUserId) {
+      this.sendSubscribe(`/topic/user-events/${this.currentUserId}`);
+    }
+  }
+
+  // STOMP heartbeat (bare EOL); also keeps reverse proxies (nginx ~60s idle
+  // timeout) from silently killing the connection.
+  private startHeartbeat(): void {
+    this.stopHeartbeat();
+    this.heartbeatTimer = setInterval(() => {
+      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+        try { this.ws.send('\n'); } catch (_) {}
+      }
+    }, 10000);
+  }
+
+  private stopHeartbeat(): void {
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
+  }
+
+  private scheduleReconnect(): void {
+    if (this.reconnectTimer) return;
+    const delay = this.reconnectDelayMs;
+    this.reconnectDelayMs = Math.min(this.reconnectDelayMs * 1.5, 30000);
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      if (!this.ws) {
+        this.connect(this.currentUserId);
+      }
+    }, delay);
+  }
+
+  private registerWakeListeners(): void {
+    if (this.wakeListenersRegistered || typeof window === 'undefined') return;
+    this.wakeListenersRegistered = true;
+
+    const reviveNow = () => {
+      if (!this.ws || this.ws.readyState === WebSocket.CLOSED || this.ws.readyState === WebSocket.CLOSING) {
+        if (this.reconnectTimer) {
+          clearTimeout(this.reconnectTimer);
+          this.reconnectTimer = null;
+        }
+        this.reconnectDelayMs = 3000;
+        this.connect(this.currentUserId);
+      }
+    };
+
+    window.addEventListener('online', reviveNow);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') reviveNow();
+    });
+    document.addEventListener('resume', reviveNow); // Cordova foreground event
   }
 
   subscribeToDriverStatus(): void {

@@ -349,9 +349,14 @@ export class CustomerProfileComponent implements OnInit {
   }
 
   setSiteAsDefault(site: SavedSiteAddress): void {
+    const previousDefaults = this.savedSites.filter(s => s.id !== site.id && s.isDefault);
     this.savedSites.forEach(s => s.isDefault = (s.id === site.id));
     this.activeAddressMenuId = null;
-    this.customerService.saveAddress(site).subscribe();
+
+    previousDefaults.forEach(prev => {
+      this.customerService.saveAddress({ ...prev, isDefault: false }).subscribe();
+    });
+    this.customerService.saveAddress({ ...site, isDefault: true }).subscribe();
   }
 
   promptRemoveSite(site: SavedSiteAddress): void {
