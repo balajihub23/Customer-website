@@ -396,7 +396,14 @@ export class CustomerProfileComponent implements OnInit {
   saveSiteAddress(): void {
     if (!this.siteForm.nickname.trim() || !this.siteForm.fullAddress.trim()) return;
 
-    const payload = {
+    const phoneDigits = (this.siteForm.contactPhone || '').replace(/\D/g, '');
+    if (this.siteForm.contactPhone && (phoneDigits.length < 10 || phoneDigits.length > 13)) {
+      alert('Please enter a valid 10-digit phone number.');
+      return;
+    }
+
+    const payload: any = {
+      id: this.editingSiteId || undefined,
       label: this.siteForm.nickname,
       addressType: (this.siteForm.nickname || 'SITE').toUpperCase(),
       addressLine1: this.siteForm.fullAddress,
@@ -539,6 +546,12 @@ export class CustomerProfileComponent implements OnInit {
   }
 
   onSaveProfile(): void {
+    const email = (this.editForm.email || '').trim();
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (email && !emailRegex.test(email)) {
+      alert('Please enter a valid email address (e.g., name@example.com).');
+      return;
+    }
     this.customerProfile = { ...this.customerProfile, ...this.editForm };
     this.customerService.updateProfile(this.customerProfile).subscribe();
     this.currentView = 'PERSONAL_INFO';

@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
@@ -31,6 +31,7 @@ export class AuthComponent implements OnInit, OnDestroy {
   phoneNumber: string = '';
   otpDigits: string[] = ['', '', '', '', '', ''];
   
+  private cdr = inject(ChangeDetectorRef);
   resendTimer: number = 30;
   timerInterval: any = null;
   loading: boolean = false;
@@ -130,10 +131,13 @@ export class AuthComponent implements OnInit, OnDestroy {
     this.clearTimer();
     this.resendTimer = 30;
     this.timerInterval = setInterval(() => {
-      this.resendTimer--;
+      if (this.resendTimer > 0) {
+        this.resendTimer--;
+      }
       if (this.resendTimer <= 0) {
         this.clearTimer();
       }
+      this.cdr.detectChanges();
     }, 1000);
   }
 
@@ -234,15 +238,10 @@ export class AuthComponent implements OnInit, OnDestroy {
           });
         }
       },
-      error: () => {
+      error: (err) => {
         this.loading = false;
-        // In local/mock testing, proceed to home if user was previously saved, else profile
-        const savedUser = localStorage.getItem('customer_user_info');
-        if (savedUser) {
-          this.router.navigate(['/home']);
-        } else {
-          this.step = 'profile';
-        }
+        this.errorMessage = err?.error?.message || 'Invalid OTP. Please check and try again.';
+        this.cdr.detectChanges();
       }
     });
   }

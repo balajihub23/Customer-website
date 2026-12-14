@@ -63,7 +63,7 @@
       </div>
       <h3>No {{ activeTab }} Bookings</h3>
       <p>
-        {{ activeTab === 'Ongoing' ? 'You have no rides in progress or scheduled. Ready for your next journey?' : (activeTab === 'Completed' ? 'Your completed trips and receipts will appear here.' : 'No cancelled bookings.') }}
+        {{ activeTab === 'Ongoing' ? 'You have no rides in progress or scheduled. Ready for your next journey?' : (activeTab === 'Completed' ? 'No completed bookings.' : 'No cancelled bookings.') }}
       </p>
       <button *ngIf="activeTab === 'Ongoing'" class="book-now-btn" routerLink="/booking">
         Book a Ride Now ➔

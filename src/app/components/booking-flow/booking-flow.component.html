@@ -1,3 +1,4 @@
+
 <div class="booking-flow-viewport" [class.dark-mode]="themeService.isDarkMode()">
   
   <!-- ======================================================== -->
@@ -185,16 +186,14 @@
         </div>
       </div>
 
-      <!-- Payment Mode Bar -->
-      <div class="payment-mode-bar-row" (click)="openPaymentModeModal()">
-        <span class="pm-label">Payment Mode</span>
-        <button class="pm-value-btn">
-          <span class="pm-dot" [class.online-dot]="paymentMode === 'Online'">{{ paymentMode === 'Online' ? '💳' : '●' }}</span> {{ paymentMode }} ▾
-        </button>
-      </div>
-
-      <!-- Sticky Bottom Action Button -->
+      <!-- Sticky Bottom Action Bar with Payment Mode immediately above Booking button -->
       <div class="sticky-bottom-action-bar">
+        <div class="payment-mode-bar-row" (click)="openPaymentModeModal()" style="margin-bottom: 10px; border-radius: 10px; border: 1px solid #e2e8f0;">
+          <span class="pm-label">Payment Mode</span>
+          <button class="pm-value-btn">
+            <span class="pm-dot" [class.online-dot]="paymentMode === 'Online'">{{ paymentMode === 'Online' ? '💳' : '●' }}</span> {{ paymentMode }} ▾
+          </button>
+        </div>
         <button class="primary-yellow-cta-btn" (click)="proceedToRentalConfirmPickup()">
           Book {{ selectedVehicle?.name || 'Car' }} • ₹{{ selectedVehicle?.fare || 1243 }}
         </button>
@@ -309,13 +308,16 @@
           </button>
         </div>
 
-        <!-- Schedule Bar matching Figma Screenshot 2 -->
-        <div class="schedule-booking-bar" (click)="openOutstationScheduleModal()">
-          <span class="sched-icon">📅</span>
-          <div class="sched-text">
-            <strong>Booking for {{ outstationMode === 'ROUND_TRIP' ? (roundTripDisplayString || scheduleDisplayString + ' — SELECT') : scheduleDisplayString }}</strong>
+        <!-- Pickup Date & Return Date (Replaces Schedule option in Outstation mode) -->
+        <div class="outstation-dates-row" style="display: flex; gap: 10px; padding: 8px 16px;">
+          <div class="date-field-box" style="flex: 1; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 8px 12px;">
+            <label style="display: block; font-size: 11px; font-weight: 700; color: #64748b; margin-bottom: 4px;">PICKUP DATE</label>
+            <input type="date" [(ngModel)]="scheduledPickupIso" style="width: 100%; border: none; font-size: 13px; font-weight: 600; color: #0f172a; outline: none; background: transparent;" />
           </div>
-          <span class="chevron">›</span>
+          <div *ngIf="outstationMode === 'ROUND_TRIP'" class="date-field-box" style="flex: 1; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 8px 12px;">
+            <label style="display: block; font-size: 11px; font-weight: 700; color: #64748b; margin-bottom: 4px;">RETURN DATE</label>
+            <input type="date" [(ngModel)]="scheduledReturnIso" style="width: 100%; border: none; font-size: 13px; font-weight: 600; color: #0f172a; outline: none; background: transparent;" />
+          </div>
         </div>
 
         <!-- Vehicle Cards (Strictly Cars: Mini, Prime Sedan, Prime SUV) -->
@@ -358,6 +360,42 @@
         </div>
       </div>
     </div>
+    <!-- ======================================================== -->
+    <!-- EQUIPMENT / CONSTRUCTION FLOW                            -->
+    <!-- ======================================================== -->
+    <div *ngIf="activeCategory === 'EQUIPMENT'" class="outstation-container animate-fade-in" style="padding: 12px 16px 120px;">
+      <div class="category-section-title-row" style="padding: 4px 0 10px;">
+        <h3>Select Construction Machinery</h3>
+      </div>
+
+      <div class="outstation-cars-list" style="padding: 0;">
+        <div
+          *ngFor="let m of machineryCatalog"
+          class="rental-car-card"
+          [class.selected]="selectedMachinery?.id === m.id"
+          (click)="selectedMachinery = m">
+          <div class="car-card-icon-col">
+            <span class="car-emoji">🚜</span>
+          </div>
+          <div class="car-card-info-col">
+            <div class="car-title-row">
+              <h4>{{ m.name }}</h4>
+            </div>
+            <p class="car-tagline">{{ m.description || 'Heavy duty construction equipment' }}</p>
+          </div>
+          <div class="car-card-price-col">
+            <span class="car-fare-amount">₹{{ m.hourlyRate || 1000 }}/hr</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="sticky-bottom-action-bar" *ngIf="selectedMachinery">
+        <button class="primary-yellow-cta-btn" (click)="confirmAndDispatchBooking()">
+          Book {{ selectedMachinery.name }} • ₹{{ (selectedMachinery.hourlyRate || 1000) * (machineryDurationHours || 8) }}
+        </button>
+      </div>
+    </div>
+
   </ng-container>
 
   <!-- ======================================================== -->
