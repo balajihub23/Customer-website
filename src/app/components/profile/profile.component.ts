@@ -548,7 +548,11 @@ export class CustomerProfileComponent implements OnInit {
   onSaveProfile(): void {
     const email = (this.editForm.email || '').trim();
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (email && !emailRegex.test(email)) {
+    if (!email) {
+      alert('Email address is required.');
+      return;
+    }
+    if (!emailRegex.test(email)) {
       alert('Please enter a valid email address (e.g., name@example.com).');
       return;
     }

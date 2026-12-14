@@ -726,6 +726,7 @@ export class BookingFlowComponent implements OnInit, AfterViewInit, OnDestroy {
         if (this.map) {
           this.map.setView([this.pickupLat, this.pickupLng], 15);
         }
+        this.cdr.detectChanges();
       }).catch((err) => {
         console.warn('GPS detection failed in booking flow:', err);
       });
@@ -899,9 +900,57 @@ loadBookingSettingsAndMapKey(): void {
     this.isSelectingDestination = true;
   }
 
+  showPickupSearchModal: boolean = false;
+  pickupSearchQuery: string = '';
+  pickupPlaceSuggestions: AutoCompletePlace[] = [];
+  isSearchingPickupPlaces: boolean = false;
+
   openPickupPicker(): void {
-    // Allows customer to re-center or edit pickup
+    this.pickupSearchQuery = '';
+    this.pickupPlaceSuggestions = [];
+    this.showPickupSearchModal = true;
+  }
+
+  onPickupSearchChange(): void {
+    const q = (this.pickupSearchQuery || '').trim();
+    if (!q) {
+      this.pickupPlaceSuggestions = [];
+      return;
+    }
+    this.isSearchingPickupPlaces = true;
+    this.googleMapService.getPlaces(q, this.googleApiKey).then(places => {
+      this.isSearchingPickupPlaces = false;
+      this.pickupPlaceSuggestions = places || [];
+    }).catch(() => {
+      this.isSearchingPickupPlaces = false;
+    });
+  }
+
+  async selectPickupPlace(place: AutoCompletePlace): Promise<void> {
+    this.pickupLocation = place.address || place.title;
+    this.showPickupSearchModal = false;
+    if (place.lat && place.lng) {
+      this.pickupLat = place.lat;
+      this.pickupLng = place.lng;
+    } else {
+      try {
+        const coords = await this.googleMapService.geoCode(place.address, this.googleApiKey);
+        if (coords) {
+          this.pickupLat = coords.lat;
+          this.pickupLng = coords.lng;
+        }
+      } catch {}
+    }
     this.recenterMap();
+    if (this.googleMap) {
+      this.plotGooglePickupMarker();
+    }
+    this.cdr.detectChanges();
+  }
+
+  useCurrentLocationForPickup(): void {
+    this.showPickupSearchModal = false;
+    this.detectCurrentLocation();
   }
 
   toggleThemeMode(): void {
@@ -990,6 +1039,7 @@ loadBookingSettingsAndMapKey(): void {
       }
     }
     this.recalculateAuthoritativeQuote();
+    this.cdr.detectChanges();
   }
 
   buildWheelDays(): void {
@@ -1030,6 +1080,7 @@ loadBookingSettingsAndMapKey(): void {
     this.scheduledPickupIso = '';
     this.scheduleDisplayString = '';
     this.recalculateAuthoritativeQuote();
+    this.cdr.detectChanges();
   }
 
   computeIsoTimestamps(): void {
@@ -1298,12 +1349,14 @@ loadBookingSettingsAndMapKey(): void {
     this.computeIsoTimestamps();
     this.updateAllVehiclesEstimates();
     this.recalculateAuthoritativeQuote();
+    this.cdr.detectChanges();
   }
 
   selectRentalPackage(pkg: RentalPackage): void {
     this.selectedRentalPackage = pkg;
     this.updateAllVehiclesEstimates();
     this.recalculateAuthoritativeQuote();
+    this.cdr.detectChanges();
   }
 
   get selectedVehicleDriversCount(): number {
@@ -1350,6 +1403,7 @@ loadBookingSettingsAndMapKey(): void {
     
     this.showScheduleModal = false;
     this.recalculateAuthoritativeQuote();
+    this.cdr.detectChanges();
   }
 
   openPaymentModeModal(): void {
@@ -1617,6 +1671,7 @@ loadBookingSettingsAndMapKey(): void {
     this.showEditStopModal = false;
     this.drawRouteOnMap();
     this.recalculateAuthoritativeQuote();
+    this.cdr.detectChanges();
   }
 
   dismissRideScheduledSuccess(): void {
@@ -1775,6 +1830,7 @@ loadBookingSettingsAndMapKey(): void {
     this.drawRouteOnMap();
     this.updateAllVehiclesEstimates();
     this.recalculateAuthoritativeQuote();
+    this.cdr.detectChanges();
   }
 
   openOutstationScheduleModal(): void {

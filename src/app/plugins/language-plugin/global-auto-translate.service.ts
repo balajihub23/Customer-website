@@ -12,6 +12,7 @@ interface StoredNodeData {
 })
 export class GlobalAutoTranslateService {
   private nodeMap = new WeakMap<Node, StoredNodeData>();
+  private lastServiceWrite = new WeakMap<Node, string>();
   private trackedTextNodes: Set<Node> = new Set();
   private observer?: MutationObserver;
   private subscription?: Subscription;
@@ -97,11 +98,22 @@ export class GlobalAutoTranslateService {
         const data = this.nodeMap.get(node);
         if (!data || !data.originalText) return;
 
+        // If the app (Angular) changed this node's text — not us — adopt the
+        // new text as the original. Otherwise we would keep restoring stale
+        // text (e.g. status toggles) and fight the framework forever.
+        const currentText = node.textContent || '';
+        const serviceWrote = this.lastServiceWrite.get(node);
+        if (currentText !== data.originalText && currentText !== serviceWrote) {
+          data.originalText = currentText;
+          this.lastServiceWrite.delete(node);
+        }
+
         const original = data.originalText.trim();
         if (!original) return;
 
         if (currentLang === 'en') {
           if (node.textContent !== data.originalText) {
+            this.lastServiceWrite.set(node, data.originalText);
             node.textContent = data.originalText;
           }
         } else {
@@ -111,6 +123,7 @@ export class GlobalAutoTranslateService {
               const trailing = data.originalText.match(/\s*$/)?.[0] || '';
               const newText = leading + translated + trailing;
               if (node.textContent !== newText) {
+                this.lastServiceWrite.set(node, newText);
                 node.textContent = newText;
               }
             }

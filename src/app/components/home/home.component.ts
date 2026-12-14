@@ -1,4 +1,4 @@
-import { Component, OnInit, inject, PLATFORM_ID, OnDestroy } from '@angular/core';
+import { Component, OnInit, inject, PLATFORM_ID, OnDestroy, ChangeDetectorRef } from '@angular/core';
 import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -551,8 +551,11 @@ export class HomeComponent implements OnInit, OnDestroy {
     }
   }
 
+  private cdr = inject(ChangeDetectorRef);
+
   confirmLocationAndContinue(): void {
     this.selectedLocation = this.workSiteDetails.address;
+    this.cdr.detectChanges();
     
     const item: LocationItem = {
       name: this.workSiteDetails.address,
