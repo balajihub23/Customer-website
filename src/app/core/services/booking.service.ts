@@ -261,6 +261,29 @@ export class BookingService {
    * 1. Dynamic Catalog: Fetch active products from backend
    * GET /api/v1/products
    */
+  vehicleCatalog() {
+    return this.http.get<{data: any[]}>(this.baseUrl + '/api/v1/vehicle-masters/catalog');
+  }
+
+  variants(types: any[], productId: number): any[] {
+    return types.flatMap(t => (t.models || []).filter((m:any) =>
+      m.eligibleProductIds?.includes(productId) || m.productId === productId
+    ).flatMap((m:any) => (m.subModels?.length ? m.subModels : [null]).map((s:any) => ({
+      id: 'model-' + m.id + '-' + (s?.id || 0), vehicleModelId: m.id, vehicleSubModelId: s?.id,
+      name: s ? m.name + ' · ' + s.name : m.name, seatCount: m.seatCount,
+      description: s?.description || m.description
+    }))));
+  }
+
+  available(drivers: any[], productId: number, variant: {vehicleModelId?:number, vehicleSubModelId?:number}) {
+    return drivers.filter(d => d.eligibleProductIds?.includes(productId)
+      && (!variant.vehicleModelId || variant.vehicleModelId === d.vehicleModelId)
+      && (!variant.vehicleSubModelId || variant.vehicleSubModelId === d.vehicleSubModelId));
+  }
+
+  bookableProducts(): Observable<ApiResponse<Product[]>> {
+    return this.http.get<ApiResponse<Product[]>>(this.baseUrl + '/api/v1/products/bookable');
+  }
   getActiveProducts(): Observable<ApiResponse<Product[]>> {
     return this.http.get<ApiResponse<Product[]>>(`${this.baseUrl}/api/v1/products`);
   }
@@ -377,6 +400,14 @@ export class BookingService {
    * 11. Driver Tip
    * POST /api/v1/bookings/{id}/tip?amount=...
    */
+  retrySearch(id:number, tip:number) {
+    return this.http.post(this.baseUrl+'/api/v1/bookings/'+id+'/retry?tip='+tip,null);
+  }
+
+  answerTip(id:number|string, approve:boolean) {
+    return this.http.post(this.baseUrl + '/api/v1/bookings/' + id + '/tip-response?approve=' + approve,null);
+  }
+
   addTip(id: number | string, amount: number): Observable<ApiResponse<Booking>> {
     return this.http.post<ApiResponse<Booking>>(`${this.baseUrl}/api/v1/bookings/${id}/tip?amount=${amount}`, null);
   }

@@ -265,12 +265,12 @@ export class AuthComponent implements OnInit, OnDestroy {
     this.authService.registerCustomerProfile(payload).subscribe({
       next: () => {
         this.loading = false;
-        localStorage.setItem('customer_user_info', JSON.stringify(payload));
+        localStorage.setItem('customer_user_info', JSON.stringify({ ...this.authService.getUser(), ...payload }));
         this.step = 'success';
       },
       error: () => {
         this.loading = false;
-        localStorage.setItem('customer_user_info', JSON.stringify(payload));
+        localStorage.setItem('customer_user_info', JSON.stringify({ ...this.authService.getUser(), ...payload }));
         this.step = 'success';
       }
     });

@@ -1,3 +1,4 @@
+import { GoogleMapService } from '../../core/services/google-map.service';
 import { Component, OnInit, AfterViewInit, inject, PLATFORM_ID, OnDestroy } from '@angular/core';
 import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -7,7 +8,6 @@ import { BookingService, LiveTrackingData, Booking } from '../../core/services/b
 import { WebSocketService, BookingLifecycleEvent } from '../../core/services/websocket.service';
 import { BottomNavComponent } from '../../shared/components/bottom-nav/bottom-nav.component';
 
-declare var L: any;
 
 @Component({
   selector: 'app-track',
@@ -31,7 +31,7 @@ export class TrackComponent implements OnInit, AfterViewInit, OnDestroy {
   showArrivedNotification: boolean = false;
 
   // Radar & Search States (Screenshot 3)
-  radarState: 'SEARCHING' | 'NO_DRIVERS' | 'CONFIRMED' | 'CANCELLED' | 'SCHEDULED' | 'PAY_FOR_RIDE' | 'PAYMENT_DONE' | 'RATING' = 'SEARCHING';
+  radarState: 'NO_ACTIVE' | 'SEARCHING' | 'NO_DRIVERS' | 'CONFIRMED' | 'CANCELLED' | 'SCHEDULED' | 'PAY_FOR_RIDE' | 'PAYMENT_DONE' | 'RATING' = 'NO_ACTIVE';
   selectedDriverTip: number = 20;
   selectedPaymentMode: 'ONLINE' | 'CASH' = 'ONLINE';
   isProcessingPayment: boolean = false;
@@ -39,7 +39,7 @@ export class TrackComponent implements OnInit, AfterViewInit, OnDestroy {
   selectedCompliments: string[] = [];
   driverRatingScore: number = 5;
   driverRatingNote: string = '';
-  selectedAddonTip: number = 30;
+  selectedAddonTip: number = 0;
   addonTipOptions: number[] = [20, 30, 40, 50];
   searchTimeoutHandle: any = null;
 
@@ -59,7 +59,7 @@ export class TrackComponent implements OnInit, AfterViewInit, OnDestroy {
     'Driver not moving'
   ];
 
-  private leafletMap: any = null;
+  private trackingMap: any = null;
   private vehicleMarker: any = null;
   private pickupMarker: any = null;
   private dropMarker: any = null;
@@ -93,8 +93,8 @@ export class TrackComponent implements OnInit, AfterViewInit, OnDestroy {
         this.isLoading = false;
         const list = res?.data || (Array.isArray(res) ? res : []);
         const ongoing = list.find((b: Booking) => 
-          ['PENDING', 'SEARCHING', 'ASSIGNED', 'ACCEPTED', 'DRIVER_ON_THE_WAY', 'ARRIVED', 'STARTED', 'IN_PROGRESS'].includes((b.status || '').toUpperCase())
-        );
+          ['PENDING', 'CONFIRMED', 'SEARCHING_DRIVER', 'SEARCHING', 'ASSIGNED', 'ACCEPTED', 'DRIVER_ON_THE_WAY', 'ARRIVED', 'STARTED', 'IN_PROGRESS'].includes((b.status || '').toUpperCase())
+        ) || list.find((b: Booking) => b.status === 'SCHEDULED');
 
         if (ongoing) {
           this.bookingId = ongoing.id;
@@ -161,49 +161,33 @@ export class TrackComponent implements OnInit, AfterViewInit, OnDestroy {
       return;
     }
 
-    if (['ASSIGNED', 'ACCEPTED', 'DRIVER_ON_THE_WAY', 'ARRIVED', 'STARTED', 'IN_PROGRESS'].includes(status) || this.liveTracking?.driverName) {
+    if (['ASSIGNED', 'ACCEPTED', 'DRIVER_ON_THE_WAY', 'ARRIVED', 'STARTED', 'IN_PROGRESS'].includes(status)) {
       this.radarState = 'CONFIRMED';
       if (this.searchTimeoutHandle) clearTimeout(this.searchTimeoutHandle);
       setTimeout(() => this.initOrUpdateMap(), 250);
+    } else if (['PENDING', 'CONFIRMED', 'SEARCHING', 'SEARCHING_DRIVER'].includes(status)) {
+      this.radarState = 'SEARCHING';
     } else if (status === 'NO_DRIVER_AVAILABLE') {
       this.radarState = 'NO_DRIVERS';
       if (this.searchTimeoutHandle) clearTimeout(this.searchTimeoutHandle);
     } else {
-      this.radarState = 'SEARCHING';
-      this.startSearchTimeout();
+      this.radarState = 'NO_ACTIVE';
     }
-  }
-
-  startSearchTimeout(): void {
-    if (this.searchTimeoutHandle) clearTimeout(this.searchTimeoutHandle);
-    // After 14 seconds of searching without driver accept, transition to NO_DRIVERS fallback
-    this.searchTimeoutHandle = setTimeout(() => {
-      if (this.radarState === 'SEARCHING') {
-        this.radarState = 'NO_DRIVERS';
-      }
-    }, 14000);
   }
 
   selectAddonTip(amount: number): void {
-    this.selectedAddonTip = amount;
+    this.selectedAddonTip = this.selectedAddonTip === amount ? 0 : amount;
   }
 
-  retrySearchWithTip(): void {
-    if (this.bookingId && this.selectedAddonTip > 0) {
-      this.bookingService.addTip(this.bookingId, this.selectedAddonTip).subscribe({
-        next: () => {
-          this.radarState = 'SEARCHING';
-          this.startSearchTimeout();
-        },
-        error: () => {
-          this.radarState = 'SEARCHING';
-          this.startSearchTimeout();
-        }
-      });
-    } else {
-      this.radarState = 'SEARCHING';
-      this.startSearchTimeout();
-    }
+  retrying = false;
+  retrySearchWithTip():void {
+    const id = this.bookingId;
+    if (!id || this.retrying) return;
+    this.retrying = true;
+    this.bookingService.retrySearch(id,this.selectedAddonTip).subscribe({
+      next:()=>{ this.retrying=false; this.selectedAddonTip=0; this.loadActiveBookingTracking(id); },
+      error:()=>{ this.retrying=false; this.loadActiveBookingTracking(id); window.alert('Could not restart the search. Check your booking status.'); }
+    });
   }
 
   startRecoveryInterval(id: number): void {
@@ -213,11 +197,15 @@ export class TrackComponent implements OnInit, AfterViewInit, OnDestroy {
         next: (res) => {
           if (res && res.data) {
             this.liveTracking = res.data;
+            if (this.booking && res.data.status && res.data.status !== this.booking.status) {
+              this.loadActiveBookingTracking(id);
+              return;
+            }
             if (this.radarState !== 'CONFIRMED') {
               this.evaluateRadarState();
             }
             if (this.vehicleMarker && this.liveTracking.driverLatitude && this.liveTracking.driverLongitude) {
-              this.vehicleMarker.setLatLng([this.liveTracking.driverLatitude, this.liveTracking.driverLongitude]);
+              this.vehicleMarker.setPosition({ lat: this.liveTracking.driverLatitude, lng: this.liveTracking.driverLongitude });
             }
           }
         }
@@ -225,15 +213,36 @@ export class TrackComponent implements OnInit, AfterViewInit, OnDestroy {
     }, 6000);
   }
 
+  answering = false;
+  answerTip(approve:boolean) {
+    const id = this.bookingId;
+    if (!id) return;
+    this.answering = true;
+    this.bookingService.answerTip(id,approve).subscribe({
+      next: () => { this.answering = false; this.refreshTip(); },
+      error: () => { this.answering = false; this.refreshTip(); window.alert('Tip response could not be saved. Check booking details.'); }
+    });
+  }
+
+  private refreshTip() {
+    if (this.bookingId) this.bookingService.getBookingById(this.bookingId).subscribe(res => {
+      if (res.data?.id === this.bookingId) this.booking = res.data;
+    });
+  }
+
   handleWebSocketEvent(event: BookingLifecycleEvent): void {
     if (!event || event.bookingId !== this.bookingId) return;
 
-    if (event.eventType === 'DRIVER_LOCATION_UPDATED') {
+    if (event.eventType === 'TIP_REQUESTED') { this.refreshTip(); return; }
+    if (event.eventType === 'SEARCHING_DRIVER' || event.eventType === 'NO_DRIVER_AVAILABLE') {
+      if (this.booking) this.booking.status = event.eventType;
+      this.evaluateRadarState();
+    } else if (event.eventType === 'DRIVER_LOCATION_UPDATED') {
       const p = event.payload || {};
       if (p.driverLatitude && p.driverLongitude && this.vehicleMarker) {
-        this.vehicleMarker.setLatLng([p.driverLatitude, p.driverLongitude]);
+        this.vehicleMarker.setPosition({ lat: p.driverLatitude, lng: p.driverLongitude });
       }
-    } else if (event.eventType === 'ASSIGNED' || event.eventType === 'ACCEPTED') {
+    } else if (event.eventType === 'DRIVER_ASSIGNED' || event.eventType === 'ASSIGNED' || event.eventType === 'ACCEPTED') {
       this.radarState = 'CONFIRMED';
       if (this.searchTimeoutHandle) clearTimeout(this.searchTimeoutHandle);
       this.loadActiveBookingTracking(this.bookingId!);
@@ -303,95 +312,21 @@ export class TrackComponent implements OnInit, AfterViewInit, OnDestroy {
     }
   }
 
-  initOrUpdateMap(): void {
+  private maps = inject(GoogleMapService);
+
+  async initOrUpdateMap(): Promise<void> {
     if (!isPlatformBrowser(this.platformId)) return;
-    const L = (window as any).L;
-    if (!L) return;
-
-    const container = document.getElementById('liveTrackingMap');
-    if (!container) return;
-
-    if (this.leafletMap) {
-      this.leafletMap.remove();
-      this.leafletMap = null;
-    }
-
-    const pLat = this.booking?.pickupLatitude || this.liveTracking?.pickupLatitude || 12.9226;
-    const pLng = this.booking?.pickupLongitude || this.liveTracking?.pickupLongitude || 80.1275;
-    const dLat = this.booking?.dropLatitude || this.liveTracking?.dropLatitude || 12.9200;
-    const dLng = this.booking?.dropLongitude || this.liveTracking?.dropLongitude || 80.1250;
-    const drvLat = this.liveTracking?.driverLatitude || (pLat + 0.003);
-    const drvLng = this.liveTracking?.driverLongitude || (pLng + 0.003);
-
-    this.leafletMap = L.map(container, {
-      zoomControl: false,
-      attributionControl: false
-    }).setView([(pLat + drvLat) / 2, (pLng + drvLng) / 2], 15);
-
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19
-    }).addTo(this.leafletMap);
-
-    // Custom Map Markers matching Figma
-    const vehicleIcon = L.divIcon({
-      className: 'vehicle-map-pin',
-      html: '<div style="background:#f59e0b;color:#000;width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:20px;border:3px solid #ffffff;box-shadow:0 4px 12px rgba(245,158,11,0.5);">🚖</div>',
-      iconSize: [38, 38],
-      iconAnchor: [19, 19]
-    });
-
-    const pickupIcon = L.divIcon({
-      className: 'pickup-map-pin',
-      html: '<div style="background:#10b981;width:24px;height:24px;border-radius:50%;border:3px solid #ffffff;box-shadow:0 4px 10px rgba(16,185,129,0.5);"></div>',
-      iconSize: [24, 24],
-      iconAnchor: [12, 12]
-    });
-
-    const destIcon = L.divIcon({
-      className: 'dest-map-pin',
-      html: '<div style="background:#ef4444;width:24px;height:24px;border-radius:50%;border:3px solid #ffffff;box-shadow:0 4px 10px rgba(239,68,68,0.5);"></div>',
-      iconSize: [24, 24],
-      iconAnchor: [12, 12]
-    });
-
-    this.pickupMarker = L.marker([pLat, pLng], { icon: pickupIcon }).addTo(this.leafletMap);
-    this.dropMarker = L.marker([dLat, dLng], { icon: destIcon }).addTo(this.leafletMap);
-    this.vehicleMarker = L.marker([drvLat, drvLng], { icon: vehicleIcon }).addTo(this.leafletMap);
-
-    const sLat = this.booking?.stopLatitude || (this.liveTracking as any)?.stopLatitude;
-    const sLng = this.booking?.stopLongitude || (this.liveTracking as any)?.stopLongitude;
-    const sAddr = this.booking?.stopAddressText || (this.liveTracking as any)?.stopAddressText;
-
-    if (sLat && sLng) {
-      const stopIcon = L.divIcon({
-        className: 'stop-map-pin',
-        html: '<div style="background:#f59e0b;color:#fff;width:26px;height:26px;border-radius:50%;border:3px solid #ffffff;box-shadow:0 4px 10px rgba(245,158,11,0.5);display:flex;align-items:center;justify-content:center;font-weight:bold;font-size:12px;">S</div>',
-        iconSize: [26, 26],
-        iconAnchor: [13, 13]
-      });
-      L.marker([sLat, sLng], { icon: stopIcon }).addTo(this.leafletMap).bindPopup('Stop: ' + (sAddr || 'Intermediate Stop'));
-    }
-
-    const routeCoords: any[] = [[drvLat, drvLng], [pLat, pLng]];
-    if (sLat && sLng) {
-      routeCoords.push([sLat, sLng]);
-    }
-    routeCoords.push([dLat, dLng]);
-
-    this.polylineRoute = L.polyline(routeCoords, {
-      color: '#f59e0b',
-      weight: 5,
-      opacity: 0.9,
-      lineCap: 'round',
-      dashArray: '6, 8'
-    }).addTo(this.leafletMap);
-
+    const el = document.getElementById('liveTrackingMap');
+    if (!el) return;
     try {
-      this.leafletMap.fitBounds([
-        [pLat, pLng],
-        [drvLat, drvLng]
-      ], { padding: [50, 50] });
-    } catch (e) {}
+      const view = await this.maps.trackingMap(el, this.booking, this.liveTracking);
+      if (view && el.isConnected) {
+        this.trackingMap = view.map;
+        this.vehicleMarker = view.driver;
+      }
+    } catch {
+      el.textContent = 'Google Maps unavailable';
+    }
   }
 
   
@@ -415,7 +350,7 @@ export class TrackComponent implements OnInit, AfterViewInit, OnDestroy {
     if (!this.booking?.scheduledPickupAt) return true;
     const sched = new Date(this.booking.scheduledPickupAt).getTime();
     const now = Date.now();
-    return (sched - now) <= 30 * 60 * 1000;
+    return sched <= now;
   }
 
   get driverRating(): number | string {
@@ -423,8 +358,11 @@ export class TrackComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   recenterTrackingMap(): void {
-    if (this.leafletMap && this.vehicleMarker) {
-      this.leafletMap.setView(this.vehicleMarker.getLatLng(), 16);
+    if (this.trackingMap && this.vehicleMarker) {
+      if (this.vehicleMarker.getPosition()) {
+        this.trackingMap.setCenter(this.vehicleMarker.getPosition());
+        this.trackingMap.setZoom(16);
+      }
     }
   }
 
@@ -480,8 +418,7 @@ export class TrackComponent implements OnInit, AfterViewInit, OnDestroy {
 
   findAnotherDriver(): void {
     this.showDriverNearWarning = false;
-    this.radarState = 'SEARCHING';
-    this.startSearchTimeout();
+    if (this.bookingId) this.loadActiveBookingTracking(this.bookingId);
   }
 
   bookAnotherRide(): void {
@@ -652,9 +589,9 @@ export class TrackComponent implements OnInit, AfterViewInit, OnDestroy {
     if (this.bookingId) {
       this.wsService.unsubscribeFromBooking(this.bookingId);
     }
-    if (this.leafletMap) {
-      this.leafletMap.remove();
-      this.leafletMap = null;
+    if (this.trackingMap) {
+      this.vehicleMarker?.setMap(null);
+      this.trackingMap = null;
     }
   }
 }

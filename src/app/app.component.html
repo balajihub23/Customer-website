@@ -1,3 +1,22 @@
 <div class="mobile-app-container">
   <router-outlet></router-outlet>
 </div>
+
+@if (alerts.banner(); as alert) {
+  <div class="booking-alert" role="status" aria-live="polite">
+    <button type="button" (click)="alerts.open()">{{ alert.title }} <span>View →</span></button>
+    <button type="button" aria-label="Dismiss notification" (click)="alerts.banner.set(null)">✕</button>
+  </div>
+}
+
+@if (alerts.account() && alerts.permission() === 'default' && !alerts.promptLater()) {
+  <div class="notify-backdrop">
+    <section role="dialog" aria-modal="true" aria-labelledby="notify-title" class="notify-sheet">
+      <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#ad6900" stroke-width="1.7" stroke-linecap="round"><path d="M5 10a7 7 0 0 1 14 0v4l2 3H3l2-3zM10 20q2 3 4 0"/></svg>
+      <h2 id="notify-title">Get booking alerts?</h2>
+      <p>Know when a driver accepts your request or asks for an optional tip.</p>
+      <button class="allow" (click)="alerts.enable()">Enable notifications</button>
+      <button (click)="alerts.dismissPrompt()">Not now</button>
+    </section>
+  </div>
+}

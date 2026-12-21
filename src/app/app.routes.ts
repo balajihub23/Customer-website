@@ -3,6 +3,7 @@ import { SplashComponent } from './components/splash/splash.component';
 import { AuthComponent } from './components/auth/auth.component';
 import { HomeComponent } from './components/home/home.component';
 import { BookingFlowComponent } from './components/booking-flow/booking-flow.component';
+import { ConstructionBookingComponent } from './components/construction-booking/construction-booking.component';
 import { BookingsComponent } from './components/bookings/bookings.component';
 import { TrackComponent } from './components/track/track.component';
 import { CustomerProfileComponent } from './components/profile/profile.component';
@@ -15,6 +16,7 @@ export const routes: Routes = [
   { path: 'auth', component: AuthComponent },
   { path: 'home', component: HomeComponent },
   { path: 'booking', component: BookingFlowComponent },
+  { path: 'construction-booking', component: ConstructionBookingComponent },
   { path: 'bookings', component: BookingsComponent },
   { path: 'track', component: TrackComponent },
   { path: 'profile', component: CustomerProfileComponent },

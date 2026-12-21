@@ -1,3 +1,4 @@
+import { BookingAlertsService } from './booking-alerts.service';
 import { Injectable, inject, PLATFORM_ID } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
@@ -9,6 +10,7 @@ import { environment } from '../../../environments/environment';
   providedIn: 'root'
 })
 export class AuthService {
+  private alerts = inject(BookingAlertsService);
   private http = inject(HttpClient);
   private platformId = inject(PLATFORM_ID);
   private readonly baseUrl = environment.serverApi;
@@ -37,7 +39,6 @@ export class AuthService {
 
         if (token) {
           this.setSession(token, refreshToken, user);
-          this.registerDeviceToken(user?.id);
         }
       })
     );
@@ -64,6 +65,7 @@ export class AuthService {
     }
     if (user) {
       localStorage.setItem('customer_user_info', JSON.stringify(user));
+      this.registerDeviceToken(user.id);
     }
   }
 
@@ -99,6 +101,7 @@ export class AuthService {
   }
 
   clearSession(): void {
+    this.alerts.clear();
     if (!isPlatformBrowser(this.platformId)) return;
     localStorage.removeItem('customer_access_token');
     localStorage.removeItem('customer_refresh_token');
@@ -106,24 +109,7 @@ export class AuthService {
   }
 
   registerDeviceToken(userId?: number): void {
-    if (!isPlatformBrowser(this.platformId)) return;
-    let did = localStorage.getItem('rentron_device_id');
-    if (!did) {
-      did = 'dev_' + Math.random().toString(36).substring(2, 12) + '_' + Date.now();
-      localStorage.setItem('rentron_device_id', did);
-    }
-    const token = 'fcm_' + did;
-    const body: any = {
-      deviceToken: token,
-      platform: 'WEB',
-      deviceId: did
-    };
-    if (userId) body.userId = String(userId);
-
-    this.http.post<any>(`${this.baseUrl}/api/v1/notifications/devices/register`, body).subscribe({
-      next: (res) => console.log('Customer device token registered for push:', res),
-      error: (err) => console.warn('Customer device token registration error:', err)
-    });
+    this.alerts.session(userId);
   }
 
 }

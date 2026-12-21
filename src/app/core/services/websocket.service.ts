@@ -42,6 +42,7 @@ export class WebSocketService implements OnDestroy {
   private subCounter = 0;
   private reconnectTimer: any = null;
   private watchedBookingId: number | null = null;
+  private sessionToken = '';
   private currentUserId?: number | string;
   private stompConnected = false;
   private heartbeatTimer: any = null;
@@ -53,10 +54,20 @@ export class WebSocketService implements OnDestroy {
   connect(userId?: number | string): void {
     if (!isPlatformBrowser(this.platformId)) return;
 
+    const token = this.authService.getToken() || '';
+    if (this.ws?.readyState === WebSocket.OPEN && this.sessionToken !== token) {
+      this.ws.onclose = null;
+      this.ws.close();
+      this.ws = null;
+      this.stompConnected = false;
+      this.stopHeartbeat();
+      this.currentUserId = undefined;
+    }
     if (userId) this.currentUserId = userId;
     this.registerWakeListeners();
 
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
+      if (this.stompConnected) this.resubscribeAll();
       return;
     }
 
@@ -88,6 +99,7 @@ export class WebSocketService implements OnDestroy {
           this.activeSubscriptions.clear();
 
           const token = this.authService.getToken();
+          this.sessionToken = token || '';
           const authHeader = token ? `Authorization:Bearer ${token}\n` : '';
 
           // Send STOMP CONNECT; subscriptions wait for the CONNECTED frame so
@@ -187,7 +199,7 @@ export class WebSocketService implements OnDestroy {
     }
     this.sendSubscribe('/topic/drivers/status');
     this.sendSubscribe('/topic/auth-otp');
-    if (this.currentUserId) {
+    if (this.sessionToken && this.currentUserId) {
       this.sendSubscribe(`/topic/user-events/${this.currentUserId}`);
     }
   }
@@ -286,6 +298,10 @@ export class WebSocketService implements OnDestroy {
   }
 
   disconnect(): void {
+    this.currentUserId = undefined;
+    this.sessionToken = '';
+    this.stompConnected = false;
+    this.stopHeartbeat();
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;

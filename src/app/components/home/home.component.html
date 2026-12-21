@@ -3,6 +3,12 @@
   <app-customer-header [currentLocation]="selectedLocation" [userName]="userName"
     (onLocationClick)="openLocationModal()">
   </app-customer-header>
+    @if (alerts.account() && alerts.permission() === 'denied') {
+      <p style="text-align:center;font-size:13px;padding:8px">Booking alerts are blocked. Allow notifications in your browser’s site settings.</p>
+    }
+    @if (alerts.account() && (alerts.permission() === 'default' || alerts.problem())) {
+      <button type="button" class="enable-alerts" (click)="alerts.enable()">{{ alerts.problem() || '🔔 Enable booking notifications' }}</button>
+    }
 
   <!-- Quick Services Category Pills (Daily Rides | Rentals | Outstation) -->
   <!-- <div class="quick-service-pills-row">

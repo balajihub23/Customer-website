@@ -1,0 +1,543 @@
+<div class="cb-viewport">
+
+  <!-- ==================== STEP 1: WORK LOCATION ==================== -->
+  <ng-container *ngIf="step === 'WORK_LOCATION'">
+    <header class="cb-header">
+      <button class="cb-back-btn" (click)="goBack()">←</button>
+      <h2>Work Location</h2>
+      <span class="cb-spacer"></span>
+    </header>
+
+    <div class="cb-map-hero">
+      <div class="cb-map-hint-pill">Drag the pin or tap the map</div>
+      <div #workMap class="work-canvas"></div>
+      <button class="cb-gps-btn" (click)="detectCurrentLocation()" [title]="'Detect GPS'">
+        {{ isDetectingGps ? '⏳' : '◎' }}
+      </button>
+    </div>
+
+    <div class="cb-bottom-card">
+      <div class="cb-loc-label">
+        <span>📍</span>
+        <strong>Work location</strong>
+      </div>
+      <div class="cb-loc-box" style="position: relative; padding: 10px 12px;">
+        <input type="text" [(ngModel)]="workAddress" (input)="onWorkLocationSearch()"
+          placeholder="Type work location..."
+          style="width: 100%; border: none; background: transparent; font-size: 14px; font-weight: 600; color: #0f172a; outline: none;" />
+        <div *ngIf="workPlaceSuggestions.length > 0"
+          style="position: absolute; bottom: calc(100% + 6px); left: 0; right: 0; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; box-shadow: 0 10px 25px rgba(0,0,0,0.12); max-height: 180px; overflow-y: auto; z-index: 40;">
+          <div *ngFor="let p of workPlaceSuggestions" (click)="selectWorkPlace(p)"
+            style="padding: 10px 12px; border-bottom: 1px solid #f1f5f9; cursor: pointer; font-size: 13px;">
+            <strong style="display: block; color: #0f172a;">{{ p.title }}</strong>
+            <span
+              style="display: block; color: #64748b; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{
+              p.address }}</span>
+          </div>
+        </div>
+      </div>
+      <p *ngIf="!siteSelected && !searchingWorkAddress" style="font-size:13px">Choose a suggestion or tap the map to set the site.</p>
+      <button class="cb-primary-btn" [disabled]="!siteSelected || isDetectingGps" (click)="step = 'CONFIRM_WORK_SITE'">
+        Continue →
+      </button>
+    </div>
+  </ng-container>
+
+  <!-- ==================== STEP 2: CONFIRM WORK SITE DETAILS ==================== -->
+  <ng-container *ngIf="step === 'CONFIRM_WORK_SITE'">
+    <header class="cb-header">
+      <button class="cb-back-btn" (click)="goBack()">←</button>
+      <h2>Drag the pin or tap the map</h2>
+      <span class="cb-spacer"></span>
+    </header>
+
+    <div class="cb-search-top">
+      <input type="text" [(ngModel)]="workAddress" (change)="searchWorkAddress()"
+        (keydown.enter)="$any($event.target).blur()" placeholder="Search work site address..." />
+    </div>
+
+    <div class="cb-map-mini">
+      <div #workMap class="work-canvas"></div>
+      <div class="cb-tap-pill">Tap on map to adjust pickup</div>
+      <button class="cb-gps-btn" (click)="detectCurrentLocation()">◎</button>
+    </div>
+
+    <div class="cb-sheet-form">
+      <div class="cb-sheet-head">
+        <h3>Confirm Work Site Details</h3>
+        <span class="cb-heart">♡</span>
+      </div>
+
+      <div class="cb-selected-addr-card">
+        <span class="cb-pin-badge">📍</span>
+        <div>
+          <strong>{{ workTitle }}</strong>
+          <p>{{ workAddress }}</p>
+        </div>
+      </div>
+
+      <div class="cb-field">
+        <label>Complete Address / Building / Plot No. <span>*</span></label>
+        <input type="text" [(ngModel)]="completeAddress" placeholder="Plot #42, Phase 2 Industrial Park" />
+      </div>
+
+      <div class="cb-field">
+        <label>Nearby Landmark <span>*</span></label>
+        <input type="text" [(ngModel)]="nearbyLandmark"
+          placeholder="Opposite Metro Pillar 104, Behind Blue Warehouse" />
+      </div>
+
+      <div class="cb-field">
+        <div class="cb-label-row">
+          <label>Site Contact Number</label>
+          <small>operator coordination</small>
+        </div>
+        <input type="tel" [(ngModel)]="siteContactNumber" placeholder="98765 43210" />
+        <small *ngIf="!validSiteContact" role="alert">Enter a valid contact number.</small>
+      </div>
+
+      <button class="cb-primary-btn"
+        [disabled]="!siteSelected || !completeAddress.trim() || !nearbyLandmark.trim() || !validSiteContact || searchingWorkAddress || !workAddress.trim() || workAddress === 'Select a point on the map'"
+        (click)="step = 'WORK_DETAILS'">
+        Confirm Work Site & Continue →
+      </button>
+    </div>
+  </ng-container>
+
+  <!-- ==================== STEP 3: WORK DETAILS ==================== -->
+  <ng-container *ngIf="step === 'WORK_DETAILS'">
+    <header class="cb-header">
+      <button class="cb-back-btn" (click)="goBack()">←</button>
+      <h2>Work Details</h2>
+      <span class="cb-spacer"></span>
+    </header>
+
+    <main class="cb-content work-details">
+      <section class="cb-card">
+        <label for="work-type">Work type</label>
+        <select id="work-type" [(ngModel)]="selectedWorkType">
+          <option *ngFor="let item of workTypes">{{item}}</option>
+        </select>
+      </section>
+      <section class="cb-card">
+        <h3>When do you need the equipment?</h3>
+        <div class="timing">
+          <button [class.chosen]="!scheduleLater" [attr.aria-pressed]="!scheduleLater" (click)="scheduleLater=false">As soon as possible</button>
+          <button [class.chosen]="scheduleLater" [attr.aria-pressed]="scheduleLater" (click)="scheduleLater=true">Schedule</button>
+        </div>
+        <ng-container *ngIf="scheduleLater">
+          <label for="site-day">Work date</label>
+          <input id="site-day" type="date" [min]="today" [(ngModel)]="selectedDateIso">
+          <label for="site-hour">Start time</label>
+          <div class="clock-grid">
+            <select id="site-hour" aria-label="Hour" [(ngModel)]="hour"><option *ngFor="let h of hours" [ngValue]="h">{{h}}</option></select>
+            <span>:</span>
+            <select aria-label="Minute" [(ngModel)]="minute"><option *ngFor="let m of minutes" [ngValue]="m">{{ m | number:'2.0-0' }}</option></select>
+            <select aria-label="AM or PM" [(ngModel)]="period"><option>AM</option><option>PM</option></select>
+          </div>
+          <p *ngIf="!validStart" role="alert">Choose a future date and time.</p>
+        </ng-container>
+        <p>We’ll look for an operator {{scheduleLater ? 'at your scheduled time' : 'when you send the request'}}. Your booking is confirmed once an operator accepts.</p>
+      </section>
+    </main>
+    <div class="cb-fixed-footer">
+      <button class="cb-primary-btn" [disabled]="!validStart" (click)="step = 'SELECT_MACHINERY'">
+        Continue →
+      </button>
+    </div>
+  </ng-container>
+
+  <!-- ==================== STEP 4: SELECT MACHINERY ==================== -->
+  <ng-container *ngIf="step === 'SELECT_MACHINERY'">
+    <header class="cb-header">
+      <button class="cb-back-btn" (click)="goBack()">←</button>
+      <h2>Select Machinery</h2>
+      <span class="cb-spacer"></span>
+    </header>
+
+    <main class="cb-content">
+      <div class="cb-search-pill">
+        <span>🔍</span>
+        <input type="text" [(ngModel)]="machinerySearch" placeholder="Search equipment" />
+      </div>
+
+      <p *ngIf="loadingMachines">Loading equipment…</p>
+      <p *ngIf="!loadingMachines && !filteredMachinery.length">{{errorMessage || 'No matching equipment with active pricing.'}}</p>
+      <p *ngIf="errorMessage && filteredMachinery.length">{{errorMessage}}</p>
+      <div class="cb-machinery-grid">
+        <div *ngFor="let m of filteredMachinery" class="cb-machinery-card" (click)="selectMachineryCard(m)">
+          <div class="cb-m-icon">🚜</div>
+          <strong>{{ m.name }}</strong>
+        </div>
+      </div>
+    </main>
+  </ng-container>
+
+  <!-- ==================== STEP 5: SELECT VARIANT ==================== -->
+  <ng-container *ngIf="step === 'SELECT_VARIANT'">
+    <header class="cb-header">
+      <button class="cb-back-btn" (click)="goBack()">←</button>
+      <h2>{{ selectedMachinery?.name || 'Excavator' }}</h2>
+      <span class="cb-spacer"></span>
+    </header>
+
+    <main class="cb-content">
+      <p class="cb-sub-heading">Select the variant that fits your work</p>
+
+      <details><summary>{{availableDrivers.length}} nearby now</summary>
+        <p *ngFor="let d of availableDrivers">{{d.fullName?.split(' ')[0] || 'Operator'}} · {{d.distanceKm}} km away</p>
+      </details>
+      <div class="cb-variants-list">
+        <div *ngFor="let v of variants" class="cb-variant-card" [class.selected]="selectedVariant.id === v.id"
+          (click)="selectedVariant = v">
+          <span *ngIf="selectedVariant.id === v.id" class="cb-selected-ribbon">SELECTED</span>
+          <div class="cb-radio" [class.checked]="selectedVariant.id === v.id"></div>
+          <div class="cb-v-info">
+            <strong>{{ v.name }}</strong>
+            <p>{{ v.subtitle }}</p>
+          </div>
+          <div class="cb-v-spec">
+            <span class="cb-spec-badge">{{ v.badge }}</span>
+            <small>{{ v.specText }}</small>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <div class="cb-fixed-footer">
+      <button class="cb-primary-btn" (click)="showPricing()">
+        Continue →
+      </button>
+    </div>
+  </ng-container>
+
+  <!-- ==================== STEP 6: DURATION AND PRICING ==================== -->
+  <ng-container *ngIf="step === 'DURATION_PRICING'">
+    <header class="cb-header">
+      <button class="cb-back-btn" (click)="goBack()">←</button>
+      <h2>Duration And Pricing</h2>
+      <span class="cb-spacer"></span>
+    </header>
+
+    <main class="cb-content" style="padding-bottom: 100px;">
+      <div class="cb-summary-card">
+        <div class="cb-sum-thumb">🚜</div>
+        <div>
+          <h3>{{ selectedMachinery?.name || 'JCB 3DX Super Eco' }}</h3>
+          <p class="sum-sub">{{ selectedVariant.name }}</p>
+          <small>{{selectedWorkType}} · {{scheduleLater ? formattedScheduleDate + ' ' + preferredStartTime : 'As soon as possible'}}</small>
+        </div>
+      </div>
+
+      <div class="cb-section-head">
+        <div>
+          <h4>Select Deployment Duration</h4>
+          <p>Choose hours needed on site. Rates update in real time.</p>
+        </div>
+        <span>🕒</span>
+      </div>
+
+      <div class="cb-duration-list">
+        <div *ngFor="let opt of durationOptions" class="cb-duration-card"
+          [class.selected]="selectedDurationId === opt.id" (click)="selectedDurationId = opt.id">
+          <div class="cb-dur-top">
+            <div class="cb-radio" [class.checked]="selectedDurationId === opt.id"></div>
+            <div class="cb-dur-info">
+              <div class="cb-dur-title-row">
+                <strong>{{ opt.label }}</strong>
+                <span *ngIf="opt.tag" class="cb-dur-tag">{{ opt.tag }}</span>
+              </div>
+              <p>{{ opt.description }}</p>
+            </div>
+            <strong class="cb-dur-price">{{ getOptionPrice(opt) ? ('₹' + (getOptionPrice(opt) | number:'1.0-2')) : getOptionPrice(opt) === 0 ? 'Unavailable' : '…' }}</strong>
+          </div>
+
+          <div *ngIf="opt.id === 'custom'" class="cb-custom-stepper" (click)="$event.stopPropagation()">
+            <span>Selected Hours:</span>
+            <div class="cb-stepper-controls">
+              <button (click)="adjustCustomHours(-1)">−</button>
+              <div class="cb-hrs-val">
+                <strong>{{ customHours }}</strong>
+                <small>HOURS</small>
+              </div>
+              <button class="plus" (click)="adjustCustomHours(1)">+</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="cb-breakdown-card">
+        <h3>{{getSelectedHours()}} hours · {{selectedVariant.name}}</h3>
+        <div class="cb-bd-total" *ngIf="getEquipmentRentalTotal(); else waiting">
+          <strong>Estimated total</strong><h2>₹{{getEquipmentRentalTotal() | number:'1.2-2'}}</h2>
+        </div>
+        <ng-template #waiting>{{estimates[getSelectedHours()] === 0 ? 'Pricing unavailable' : 'Calculating…'}}</ng-template>
+        <button *ngIf="errorMessage || estimates[getSelectedHours()] === 0" (click)="showPricing()">Refresh estimate</button>
+      </div>
+      <div *ngIf="errorMessage" class="cb-error-box">{{ errorMessage }}</div>
+    </main>
+
+    <div class="cb-pricing-footer">
+      <div class="cb-pm-col">
+        <span>PAYMENT MODE</span>
+        <select [(ngModel)]="paymentMode">
+          <option value="Cash">● Cash</option>
+          <option value="Online">💳 Online</option>
+        </select>
+      </div>
+      <button class="cb-primary-btn" [disabled]="isSubmitting || !getEquipmentRentalTotal() || !validStart" (click)="submitConstructionBooking()">
+        {{ isSubmitting ? 'Booking...' : scheduleLater ? 'Schedule request' : 'Find operator' }}
+      </button>
+    </div>
+  </ng-container>
+
+  <!-- ==================== STEP 7: OPERATOR SEARCH ==================== -->
+  <ng-container *ngIf="step === 'OPERATOR_SEARCH'">
+    <header class="cb-header">
+      <button class="cb-back-btn" (click)="goBack()">‹</button>
+      <h2>Operator Search</h2>
+      <button class="cb-help-link" (click)="contactFleetSupport()">Help</button>
+    </header>
+
+    <main class="cb-content">
+      <div class="cb-radar-card">
+        <div class="cb-radar-rings">
+          <div class="cb-ring ring-3"></div>
+          <div class="cb-ring ring-2"></div>
+          <div class="cb-ring ring-1"></div>
+          <div class="cb-radar-center" [class.error]="searchState === 'NO_OPERATORS'">
+            {{ searchState === 'SEARCHING' ? '🚜' : '↻' }}
+          </div>
+          <span class="cb-radar-tag tag-top">• {{ selectedMachinery?.name || 'JCB 3DX' }}</span>
+          <span class="cb-radar-tag tag-bottom">• Radius {{ searchRadiusKm }} km</span>
+        </div>
+        <div class="cb-radar-footer">
+          <span class="cb-radar-status" [class.warn]="searchState === 'NO_OPERATORS'">
+            ● {{ searchState === 'SEARCHING' ? 'Searching nearby operators...' : 'Try Again' }}
+          </span>
+          <span class="cb-radius-pill">Radius: {{ searchRadiusKm }} km</span>
+        </div>
+      </div>
+
+      <div *ngIf="searchState === 'NO_OPERATORS'" class="cb-no-op-card">
+        <div class="cb-no-op-head">
+          <span class="cb-no-op-badge">! NO OPERATORS AVAILABLE</span>
+          <small>0 responses</small>
+        </div>
+        <p class="cb-no-op-msg">No nearby operators found for your current request</p>
+      </div>
+
+      <div *ngIf="searchState === 'SEARCHING'" class="cb-no-op-card"
+        style="background: #fefce8; border-color: #fde047;">
+        <p style="margin: 0; font-size: 13px; font-weight: 700; color: #854d0e;">
+          Finding available {{ selectedVariant.name || selectedMachinery?.name || 'equipment' }} operators near your
+          work site...
+        </p>
+      </div>
+
+      <div class="cb-card">
+        <div style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: #64748b; margin-bottom: 6px;">
+          <span>📅</span> Work Schedule
+        </div>
+        <h3 style="margin: 0 0 6px; font-size: 18px; font-weight: 800; color: #0f172a;">{{ formattedScheduleDate }}</h3>
+        <div style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: #475569;">
+          <span>🕒 {{ preferredStartTime }}</span>
+          <span
+            style="background: #eef2ff; color: #3730a3; padding: 2px 8px; border-radius: 6px; font-weight: 700; font-size: 11px;">
+            {{ getSelectedHours() }} Hrs
+          </span>
+        </div>
+      </div>
+
+      <div class="cb-fee-note">
+        <span>✅</span>
+        <p><strong>No Booking Fee Charged:</strong> You are never charged if an operator is not secured.</p>
+      </div>
+
+      <button class="cb-primary-btn" (click)="retryOperatorSearch()">Try Again</button>
+      <button class="cb-support-link" (click)="contactFleetSupport()">💬 Contact Fleet Support (24/7 Dispatch)</button>
+    </main>
+  </ng-container>
+
+  <!-- ==================== STEP 8: OPERATOR MATCHED ==================== -->
+  <ng-container *ngIf="step === 'OPERATOR_MATCHED' && matchedOperator">
+    <header class="cb-header">
+      <button class="cb-back-btn" (click)="goBack()">←</button>
+      <h2>Operator Matched</h2>
+      <span class="cb-spacer"></span>
+    </header>
+
+    <main class="cb-content">
+      <div class="cb-matched-banner">
+        <div class="cb-call-circle" (click)="callOperator()">📞</div>
+        <div>
+          <span class="cb-matched-pill">OPERATOR MATCHED</span>
+          <p class="cb-matched-sub">{{ matchedOperator.name }} is interested in your request</p>
+          <strong>Contact the operator to discuss the job for confirming dispatch.</strong>
+        </div>
+      </div>
+
+      <div class="cb-card">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
+          <span style="font-size: 13px; font-weight: 700; color: #334155;">👤 Operator</span>
+          <span
+            style="background: #f1f5f9; color: #334155; font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 6px;">
+            {{ matchedOperator.vehicleNumber }}
+          </span>
+        </div>
+
+        <div
+          style="display: flex; align-items: center; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid #f1f5f9;">
+          <div
+            style="width: 44px; height: 44px; border-radius: 50%; background: #0f172a; color: #fff; font-weight: 800; display: flex; align-items: center; justify-content: center;">
+            {{ matchedOperator.initials }}
+          </div>
+          <div style="flex: 1;">
+            <strong style="display: block; font-size: 15px; color: #0f172a;">{{ matchedOperator.name }}</strong>
+            <small style="display: block; font-size: 12px; color: #64748b;">• {{ matchedOperator.experience }}</small>
+            <small style="display: block; font-size: 12px; color: #64748b;">• {{ matchedOperator.completedJobs }}
+              completed jobs</small>
+          </div>
+          <button (click)="openOperatorChat()"
+            style="width: 38px; height: 38px; border-radius: 50%; border: 1px solid #e2e8f0; background: #fff; cursor: pointer;">💬</button>
+          <button (click)="callOperator()"
+            style="width: 38px; height: 38px; border-radius: 50%; border: 1px solid #e2e8f0; background: #fff; cursor: pointer;">📞</button>
+        </div>
+
+        <div style="display: flex; gap: 14px; align-items: center; padding-top: 14px;">
+          <div
+            style="width: 84px; height: 84px; border-radius: 14px; background: #fef9c3; display: flex; align-items: center; justify-content: center; font-size: 40px;">
+            🚜
+          </div>
+          <div style="flex: 1;">
+            <h3 style="margin: 0 0 8px; font-size: 18px; font-weight: 800; color: #0f172a;">{{
+              matchedOperator.machineName }}</h3>
+            <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+              <span class="cb-spec-chip">⛽ {{ matchedOperator.fuelType }}</span>
+              <span class="cb-spec-chip">⚡ {{ matchedOperator.power }}</span>
+              <span class="cb-spec-chip">🛠️ {{ selectedWorkType }}</span>
+              <span class="cb-spec-chip">💳 {{ paymentMode }}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <button (click)="openJobDetails()" class="cb-primary-btn" style="margin-bottom: 10px;">
+        View Job Details & Confirm →
+      </button>
+      <button (click)="tryOtherVehicle()"
+        style="width: 100%; background: #fff; border: 1.5px solid #cbd5e1; border-radius: 12px; padding: 13px; font-size: 14px; font-weight: 700; color: #0f172a; cursor: pointer;">
+        Try other vehicle ↻
+      </button>
+    </main>
+  </ng-container>
+
+  <!-- ==================== STEP 9: JOB DETAILS ==================== -->
+  <ng-container *ngIf="step === 'JOB_DETAILS'">
+    <header class="cb-header">
+      <button class="cb-back-btn" (click)="step = 'OPERATOR_MATCHED'">←</button>
+      <h2>Job Details</h2>
+      <span class="cb-spacer"></span>
+    </header>
+
+    <main class="cb-content" style="padding-bottom: 36px;">
+      <div>
+        <span style="font-size: 12px; font-weight: 700; color: #64748b;">#RD-{{ createdBookingId || '8824' }}</span>
+        <h2 style="margin: 2px 0 0; font-size: 20px; font-weight: 800; color: #0f172a;">{{ workTitle || 'Work Site' }}
+        </h2>
+      </div>
+
+      <div
+        style="background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 14px; padding: 14px; display: flex; gap: 10px; align-items: flex-start;">
+        <span style="color: #16a34a; font-size: 18px;">✔</span>
+        <div>
+          <strong style="display: block; font-size: 14px; color: #065f46;">Operator Confirmed</strong>
+          <small style="font-size: 12px; color: #047857;">Your operator has confirmed the dispatch. Pay the {{
+            advancePaymentPercentage }}% advance to confirm your booking.</small>
+        </div>
+      </div>
+
+      <div class="cb-card" *ngIf="matchedOperator">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+          <span style="font-size: 13px; font-weight: 700; color: #334155;">👤 Operator</span>
+          <span
+            style="background: #f1f5f9; font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 6px;">{{
+            matchedOperator.vehicleNumber }}</span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 12px;">
+          <div
+            style="width: 42px; height: 42px; border-radius: 50%; background: #0f172a; color: #fff; font-weight: 800; display: flex; align-items: center; justify-content: center;">
+            {{ matchedOperator.initials }}</div>
+          <div style="flex: 1;">
+            <strong style="display: block; font-size: 15px; color: #0f172a;">{{ matchedOperator.name }}</strong>
+            <small style="display: block; font-size: 12px; color: #64748b;">• {{ matchedOperator.experience }} • {{
+              matchedOperator.completedJobs }} jobs</small>
+          </div>
+          <button (click)="openOperatorChat()"
+            style="width: 36px; height: 36px; border-radius: 50%; border: 1px solid #e2e8f0; background: #fff; cursor: pointer;">💬</button>
+          <button (click)="callOperator()"
+            style="width: 36px; height: 36px; border-radius: 50%; border: 1px solid #e2e8f0; background: #fff; cursor: pointer;">📞</button>
+        </div>
+      </div>
+
+      <div class="cb-card">
+        <div style="font-size: 12px; color: #64748b; margin-bottom: 6px;">📅 Work Schedule</div>
+        <h3 style="margin: 0 0 6px; font-size: 18px; font-weight: 800; color: #0f172a;">{{ formattedScheduleDate }}</h3>
+        <div style="font-size: 13px; color: #475569;">
+          🕒 {{ preferredStartTime }} • <strong>{{ getSelectedHours() }} Hrs</strong>
+        </div>
+      </div>
+
+      <div class="cb-card">
+        <div style="font-size: 12px; color: #64748b; margin-bottom: 6px;">📍 Site Location</div>
+        <strong style="display: block; font-size: 14px; color: #0f172a;">{{ workTitle }}</strong>
+        <p style="margin: 2px 0 0; font-size: 12px; color: #64748b;">{{ completeAddress ? completeAddress + ', ' : ''
+          }}{{ workAddress }}</p>
+      </div>
+
+      <div class="cb-card">
+        <h3 style="margin: 0 0 12px; font-size: 16px; font-weight: 800; color: #0f172a;">Price Breakdown</h3>
+        <div style="display: flex; justify-content: space-between; font-size: 13px; color: #475569; padding: 6px 0;">
+          <span>Equipment Charges</span>
+          <strong>₹{{ getEquipmentRentalTotal() | number:'1.0-0' }}</strong>
+        </div>
+        <div
+          style="display: flex; justify-content: space-between; font-size: 13px; color: #475569; padding: 6px 0; border-bottom: 1px solid #f1f5f9;">
+          <span>Transport: ₹{{ transportRatePerKm }}/km</span>
+          <strong>-</strong>
+        </div>
+        <div style="display: flex; justify-content: space-between; align-items: center; padding: 12px 0;">
+          <strong style="font-size: 14px; color: #0f172a;">Total Job Amount</strong>
+          <strong style="font-size: 18px; color: #0f172a;">₹{{ getEquipmentRentalTotal() | number:'1.0-0' }}</strong>
+        </div>
+        <div
+          style="background: #fefce8; border: 1px solid #fde047; border-radius: 12px; padding: 12px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+          <div>
+            <strong style="display: block; font-size: 14px; color: #0f172a;">{{ advancePaymentPercentage }}%
+              Advance</strong>
+            <small style="font-size: 11px; color: #64748b;">(Required to confirm your booking)</small>
+          </div>
+          <strong style="font-size: 16px; color: #0f172a;">₹{{ getAdvanceAmount() | number:'1.0-0' }}</strong>
+        </div>
+        <div style="display: flex; justify-content: space-between; font-size: 13px; color: #475569;">
+          <span>Remaining Amount</span>
+          <strong>₹{{ getRemainingAmount() | number:'1.0-0' }}</strong>
+        </div>
+      </div>
+
+      <div style="background: #fef9c3; border-radius: 12px; padding: 12px 14px; font-size: 12px; color: #475569;">
+        <strong style="display: block; color: #0f172a; margin-bottom: 2px;">🔒 Secure Payment</strong>
+        Your payment is safe and encrypted with industry-standard security.
+      </div>
+
+      <button class="cb-primary-btn" (click)="confirmAdvanceAndBooking()">
+        Pay ₹{{ getAdvanceAmount() | number:'1.0-0' }} & Confirm Booking
+      </button>
+
+      <p style="text-align: center; font-size: 11px; color: #94a3b8; margin: 0;">
+        By confirming, you agree to the job details and payment terms.
+      </p>
+    </main>
+  </ng-container>
+
+</div>

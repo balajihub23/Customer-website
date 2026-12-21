@@ -7,33 +7,24 @@
     <div class="header-top-row">
       <h1 class="page-title">My Bookings</h1>
       <div style="display: flex; align-items: center; gap: 8px;">
-        <button class="theme-toggle-btn" (click)="themeService.toggleTheme()" [title]="'Switch to ' + (themeService.isDarkMode() ? 'Light' : 'Dark') + ' Mode'">
+        <!-- <button class="theme-toggle-btn" (click)="themeService.toggleTheme()" [title]="'Switch to ' + (themeService.isDarkMode() ? 'Light' : 'Dark') + ' Mode'">
           {{ themeService.isDarkMode() ? '☀️' : '🌙' }}
-        </button>
+        </button> -->
         <button class="refresh-btn" (click)="fetchBookings()" title="Refresh Bookings">↻</button>
       </div>
     </div>
 
     <!-- 3 Dynamic Category Tabs (Ongoing | Completed | Cancelled) -->
     <div class="tabs-segmented-control">
-      <button 
-        class="tab-btn" 
-        [class.active]="activeTab === 'Ongoing'" 
-        (click)="setTab('Ongoing')">
-        Ongoing ({{ bookingsList.length > 0 ? (filteredBookings.length) : 0 }})
+      <button class="tab-btn" [class.active]="activeTab === 'Ongoing'" (click)="setTab('Ongoing')">
+        Ongoing ({{ ongoingCount }})
       </button>
 
-      <button 
-        class="tab-btn" 
-        [class.active]="activeTab === 'Completed'" 
-        (click)="setTab('Completed')">
+      <button class="tab-btn" [class.active]="activeTab === 'Completed'" (click)="setTab('Completed')">
         Completed
       </button>
 
-      <button 
-        class="tab-btn" 
-        [class.active]="activeTab === 'Cancelled'" 
-        (click)="setTab('Cancelled')">
+      <button class="tab-btn" [class.active]="activeTab === 'Cancelled'" (click)="setTab('Cancelled')">
         Cancelled
       </button>
     </div>
@@ -63,7 +54,8 @@
       </div>
       <h3>No {{ activeTab }} Bookings</h3>
       <p>
-        {{ activeTab === 'Ongoing' ? 'You have no rides in progress or scheduled. Ready for your next journey?' : (activeTab === 'Completed' ? 'No completed bookings.' : 'No cancelled bookings.') }}
+        {{ activeTab === 'Ongoing' ? 'You have no rides in progress or scheduled. Ready for your next journey?' :
+        (activeTab === 'Completed' ? 'No completed bookings.' : 'No cancelled bookings.') }}
       </p>
       <button *ngIf="activeTab === 'Ongoing'" class="book-now-btn" routerLink="/booking">
         Book a Ride Now ➔
@@ -73,45 +65,47 @@
     <!-- Booking Cards List -->
     <div class="cards-list">
       @for (b of filteredBookings; track b.id) {
-        <div class="booking-summary-card" (click)="openBookingDetail(b)">
-          
-          <div class="card-header-bar">
-            <span class="booking-num">{{ b.bookingNumber || ('#BK' + b.id) }}</span>
-            <span class="status-pill" [ngClass]="getStatusBadgeClass(b.status)">
-              {{ (b.status || '').replace('_', ' ') }}
-            </span>
-          </div>
+      <div class="booking-summary-card" (click)="openBookingDetail(b)">
 
-          <div class="vehicle-info-strip">
-            <div class="veh-icon">
-              {{ b.bookingType === 'HEAVY_EQUIPMENT' ? '🚜' : (b.bookingType === 'RENTAL' ? '⏳' : '🚗') }}
-            </div>
-            <div class="veh-details">
-              <h4>{{ b.productName || b.bookingType || 'Ride Booking' }}</h4>
-              <p class="schedule-sub">{{ b.scheduledPickupAt ? (b.scheduledPickupAt | date:'medium') : (b.bookingDate ? (b.bookingDate + (b.bookingTime ? (' • ' + b.bookingTime) : '')) : (b.createdAt ? (b.createdAt | date:'medium') : 'Trip Completed')) }}</p>
-            </div>
-            <div class="card-fare-box">
-              <span class="fare-val">₹{{ b.finalFare || b.totalAmount }}</span>
-              <span class="pay-method-sub">{{ b.paymentMethod }}</span>
-            </div>
-          </div>
+        <div class="card-header-bar">
+          <span class="booking-num">{{ b.bookingNumber || ('#BK' + b.id) }}</span>
+          <span class="status-pill" [ngClass]="getStatusBadgeClass(b.status)">
+            {{ (b.status || '').replace('_', ' ') }}
+          </span>
+        </div>
 
-          <!-- Route Preview -->
-          <div class="route-preview-block">
-            <div class="route-line-item">
-              <span class="dot green-dot"></span>
-              <p class="addr-text">{{ b.pickupAddressText || 'Pickup Location' }}</p>
-            </div>
-            <div class="route-line-item">
-              <span class="dot red-dot"></span>
-              <p class="addr-text">{{ b.destinationAddressText || 'Destination Location' }}</p>
-            </div>
+        <div class="vehicle-info-strip">
+          <div class="veh-icon">
+            {{ b.bookingType === 'HEAVY_EQUIPMENT' ? '🚜' : (b.bookingType === 'RENTAL' ? '⏳' : '🚗') }}
           </div>
-
-          <div class="card-action-footer">
-            <span class="view-details-cta">View Live Trip & Details ➔</span>
+          <div class="veh-details">
+            <h4>{{ b.productName || b.bookingType || 'Ride Booking' }}</h4>
+            <p class="schedule-sub">{{ b.scheduledPickupAt ? (b.scheduledPickupAt | date:'medium') : (b.bookingDate ?
+              (b.bookingDate + (b.bookingTime ? (' • ' + b.bookingTime) : '')) : (b.createdAt ? (b.createdAt |
+              date:'medium') : 'Trip Completed')) }}</p>
+          </div>
+          <div class="card-fare-box">
+            <span class="fare-val">₹{{ b.finalFare || b.totalAmount }}</span>
+            <span class="pay-method-sub">{{ b.paymentMethod }}</span>
           </div>
         </div>
+
+        <!-- Route Preview -->
+        <div class="route-preview-block">
+          <div class="route-line-item">
+            <span class="dot green-dot"></span>
+            <p class="addr-text">{{ b.pickupAddressText || 'Pickup Location' }}</p>
+          </div>
+          <div class="route-line-item">
+            <span class="dot red-dot"></span>
+            <p class="addr-text">{{ b.destinationAddressText || 'Destination Location' }}</p>
+          </div>
+        </div>
+
+        <div class="card-action-footer">
+          <span class="view-details-cta">View Live Trip & Details ➔</span>
+        </div>
+      </div>
       }
     </div>
   </main>
@@ -131,9 +125,10 @@
       <div>
         <h3>Pickup Scheduled</h3>
         <p class="pickup-datetime">
-          {{ selectedBooking.scheduledPickupAt ? (selectedBooking.scheduledPickupAt | date:'medium') : (selectedBooking.bookingDate + ' ' + selectedBooking.bookingTime) }}
+          {{ selectedBooking.scheduledPickupAt ? (selectedBooking.scheduledPickupAt | date:'medium') :
+          (selectedBooking.bookingDate + ' ' + selectedBooking.bookingTime) }}
         </p>
-        <span class="driver-note">Driver details will be shared 10 mins before pickup</span>
+        <span class="driver-note">Driver search starts at the scheduled pickup time</span>
       </div>
     </div>
 
@@ -208,13 +203,14 @@
     <div class="searching-status-text-block">
       <h3>Connecting with nearby drivers...</h3>
       <p>Booking Number: <strong>{{ selectedBooking.bookingNumber }}</strong></p>
-      
+
       <div *ngIf="allocationProgress" class="allocation-stats-badge">
         <span>Offers Broadcasted: <strong>{{ allocationProgress.totalOffersMade }}</strong></span>
         <span>Active Offers: <strong>{{ allocationProgress.activeOffers }}</strong></span>
       </div>
-      
-      <p class="searching-sub-hint">We are dispatching your request to the highest-rated drivers within your pickup radius. Please keep this screen open.</p>
+
+      <p class="searching-sub-hint">We are dispatching your request to the highest-rated drivers within your pickup
+        radius. Please keep this screen open.</p>
     </div>
 
     <!-- Route summary -->
@@ -264,7 +260,8 @@
         </div>
       </div>
       <div class="driver-contact-actions">
-        <a *ngIf="liveTracking?.driverPhone" href="tel:{{ liveTracking?.driverPhone }}" class="call-driver-btn" title="Call Driver">
+        <a *ngIf="liveTracking?.driverPhone" href="tel:{{ liveTracking?.driverPhone }}" class="call-driver-btn"
+          title="Call Driver">
           📞 Call
         </a>
       </div>
@@ -284,15 +281,18 @@
           <span class="step-dot">✓</span>
           <p>Driver Assigned</p>
         </div>
-        <div class="step-item" [class.completed]="['DRIVER_ON_THE_WAY', 'ARRIVED', 'STARTED', 'IN_PROGRESS'].includes((selectedBooking.status || '').toUpperCase())">
+        <div class="step-item"
+          [class.completed]="['DRIVER_ON_THE_WAY', 'ARRIVED', 'STARTED', 'IN_PROGRESS'].includes((selectedBooking.status || '').toUpperCase())">
           <span class="step-dot">➔</span>
           <p>On the Way</p>
         </div>
-        <div class="step-item" [class.completed]="['ARRIVED', 'STARTED', 'IN_PROGRESS'].includes((selectedBooking.status || '').toUpperCase())">
+        <div class="step-item"
+          [class.completed]="['ARRIVED', 'STARTED', 'IN_PROGRESS'].includes((selectedBooking.status || '').toUpperCase())">
           <span class="step-dot">📍</span>
           <p>Arrived</p>
         </div>
-        <div class="step-item" [class.completed]="['STARTED', 'IN_PROGRESS'].includes((selectedBooking.status || '').toUpperCase())">
+        <div class="step-item"
+          [class.completed]="['STARTED', 'IN_PROGRESS'].includes((selectedBooking.status || '').toUpperCase())">
           <span class="step-dot">🚀</span>
           <p>Ride Started</p>
         </div>
@@ -305,48 +305,28 @@
       <p class="tip-sub">100% of the tip goes directly to your driver</p>
 
       <div class="tip-chips-row">
-        <button 
-          type="button" 
-          class="tip-chip" 
-          [class.active]="selectedTipAmount === 10 && !customTipAmount" 
+        <button type="button" class="tip-chip" [class.active]="selectedTipAmount === 10 && !customTipAmount"
           (click)="selectTip(10)">
           + ₹10
         </button>
-        <button 
-          type="button" 
-          class="tip-chip" 
-          [class.active]="selectedTipAmount === 30 && !customTipAmount" 
+        <button type="button" class="tip-chip" [class.active]="selectedTipAmount === 30 && !customTipAmount"
           (click)="selectTip(30)">
           + ₹30
         </button>
-        <button 
-          type="button" 
-          class="tip-chip" 
-          [class.active]="selectedTipAmount === 50 && !customTipAmount" 
+        <button type="button" class="tip-chip" [class.active]="selectedTipAmount === 50 && !customTipAmount"
           (click)="selectTip(50)">
           + ₹50
         </button>
-        <button 
-          type="button" 
-          class="tip-chip" 
-          [class.active]="selectedTipAmount === 100 && !customTipAmount" 
+        <button type="button" class="tip-chip" [class.active]="selectedTipAmount === 100 && !customTipAmount"
           (click)="selectTip(100)">
           + ₹100
         </button>
       </div>
 
       <div class="custom-tip-row">
-        <input 
-          type="number" 
-          [(ngModel)]="customTipAmount" 
-          placeholder="Custom tip amount (₹)" 
-          class="custom-tip-input"
-        />
-        <button 
-          type="button" 
-          class="submit-tip-btn" 
-          [disabled]="isTipSubmitting" 
-          (click)="submitDriverTip()">
+        <input type="number" [(ngModel)]="customTipAmount" placeholder="Custom tip amount (₹)"
+          class="custom-tip-input" />
+        <button type="button" class="submit-tip-btn" [disabled]="isTipSubmitting" (click)="submitDriverTip()">
           {{ isTipSubmitting ? 'Adding...' : 'Add Tip' }}
         </button>
       </div>
@@ -429,7 +409,8 @@
               <strong class="total-label">Total Fare Paid</strong>
               <span class="inclusive-txt">Inclusive of all taxes</span>
             </div>
-            <strong class="total-fare-big">₹{{ (selectedBooking.finalFare || selectedBooking.totalAmount || 0) | number:'1.2-2' }}</strong>
+            <strong class="total-fare-big">₹{{ (selectedBooking.finalFare || selectedBooking.totalAmount || 0) |
+              number:'1.2-2' }}</strong>
           </div>
         </div>
       </div>
@@ -491,7 +472,7 @@
     </div>
 
     <div class="detail-bottom-actions">
-      <button class="book-now-btn" (click)="closeDetailView(); setTab('Ongoing')">
+      <button class="rebook-action" routerLink="/booking" (click)="closeDetailView()">
         Book Another Ride ➔
       </button>
     </div>
@@ -529,10 +510,7 @@
         </label>
       </div>
 
-      <button 
-        class="sheet-confirm-btn red-btn" 
-        [disabled]="isCancelling" 
-        (click)="confirmCancellation()">
+      <button class="sheet-confirm-btn red-btn" [disabled]="isCancelling" (click)="confirmCancellation()">
         {{ isCancelling ? 'Processing Cancellation...' : 'Confirm Cancellation' }}
       </button>
     </div>
@@ -613,14 +591,18 @@
 
       <div class="invoice-actions">
         <button class="inv-action-btn download-pdf-btn" (click)="printInvoice()">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3"/>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+            stroke-linejoin="round">
+            <path
+              d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3" />
           </svg>
           Download PDF
         </button>
         <button class="inv-action-btn print-btn" (click)="printInvoiceDocument()">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M6.72 13.829c-.24.03-.48.062-.72.096m.72-.096a42.415 42.415 0 0 1 10.56 0m-10.56 0L6.34 18m10.94-4.171c.24.03.48.062.72.096m-.72-.096L17.66 18m0 0 .229 2.523a1.125 1.125 0 0 1-1.12 1.227H7.231c-.662 0-1.18-.568-1.12-1.227L6.34 18m11.318 0h1.091A2.25 2.25 0 0 0 21 15.75V9.456c0-1.081-.768-2.015-1.837-2.175a48.055 48.055 0 0 0-1.913-.247M6.34 18H5.25A2.25 2.25 0 0 1 3 15.75V9.456c0-1.081.768-2.015 1.837-2.175a48.041 48.041 0 0 1 1.913-.247m10.5 0a48.536 48.536 0 0 0-10.5 0m10.5 0V3.375c0-.621-.504-1.125-1.125-1.125h-8.25c-.621 0-1.125.504-1.125 1.125v3.659M18 10.5h.008v.008H18V10.5Zm-3 0h.008v.008H15V10.5Z"/>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+            stroke-linejoin="round">
+            <path
+              d="M6.72 13.829c-.24.03-.48.062-.72.096m.72-.096a42.415 42.415 0 0 1 10.56 0m-10.56 0L6.34 18m10.94-4.171c.24.03.48.062.72.096m-.72-.096L17.66 18m0 0 .229 2.523a1.125 1.125 0 0 1-1.12 1.227H7.231c-.662 0-1.18-.568-1.12-1.227L6.34 18m11.318 0h1.091A2.25 2.25 0 0 0 21 15.75V9.456c0-1.081-.768-2.015-1.837-2.175a48.055 48.055 0 0 0-1.913-.247M6.34 18H5.25A2.25 2.25 0 0 1 3 15.75V9.456c0-1.081.768-2.015 1.837-2.175a48.041 48.041 0 0 1 1.913-.247m10.5 0a48.536 48.536 0 0 0-10.5 0m10.5 0V3.375c0-.621-.504-1.125-1.125-1.125h-8.25c-.621 0-1.125.504-1.125 1.125v3.659M18 10.5h.008v.008H18V10.5Zm-3 0h.008v.008H15V10.5Z" />
           </svg>
           Print
         </button>

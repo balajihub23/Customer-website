@@ -1,3 +1,13 @@
+self.addEventListener('notificationclick', event => {
+  const data = event.notification.data?.FCM_MSG?.data || event.notification.data;
+  const id = Number(data?.bookingId);
+  if (!Number.isSafeInteger(id) || !['NEW_BOOKING_OFFER', 'BOOKING_ASSIGNED', 'DRIVER_ASSIGNED','TIP_REQUESTED','TIP_APPROVED','TIP_DECLINED','NO_DRIVER_AVAILABLE','OFFER_REJECTED'].includes(data?.type)) return;
+  event.stopImmediatePropagation();
+  event.notification.close();
+  const url = '/track?bookingId=' + id;
+  event.waitUntil(self.clients.openWindow(url));
+});
+
 importScripts('https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js');
 importScripts('https://www.gstatic.com/firebasejs/9.23.0/firebase-messaging-compat.js');
 
@@ -14,14 +24,16 @@ firebase.initializeApp({
 const messaging = firebase.messaging();
 
 messaging.onBackgroundMessage((payload) => {
-  console.log('[firebase-messaging-sw.js] Received background message: ', payload);
+  // Firebase already displays messages with a notification payload.
+  if (payload.notification) return;
   const notificationTitle = payload.notification?.title || payload.data?.title || 'Rentron Alert';
   const notificationOptions = {
     body: payload.notification?.body || payload.data?.body || 'You have a new update.',
     icon: '/favicon.ico',
     badge: '/favicon.ico',
+    silent: false,
     data: payload.data
   };
 
-  self.registration.showNotification(notificationTitle, notificationOptions);
+  return self.registration.showNotification(notificationTitle, notificationOptions);
 });

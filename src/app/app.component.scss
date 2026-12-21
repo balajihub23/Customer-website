@@ -33,3 +33,19 @@
     box-shadow: none;
   }
 }
+
+.booking-alert {
+  position: fixed; top: max(12px, env(safe-area-inset-top)); inset-inline: 0;
+  width: min(92%, 438px); margin: auto; z-index: 50000; display: flex;
+  border-radius: 16px; background: #142132; box-shadow: 0 6px 22px #0003;
+  button { border: 0; background: transparent; color: white; font: inherit; padding: 14px; }
+  button:first-child { flex: 1; text-align: left; font-size: 14px; font-weight: 700; }
+  span { color: #ffd34e; white-space: nowrap; }
+}
+
+.notify-backdrop {position:fixed;inset:0;z-index:51000;display:grid;place-items:center;padding:20px;background:#10213575}
+.notify-sheet {box-sizing:border-box;width:min(100%,340px);border-radius:24px;background:white;color:#152133;text-align:center;padding:24px 20px 12px;box-shadow:0 16px 50px #0002}
+.notify-sheet h2 {font:600 20px system-ui;margin:10px 0}
+.notify-sheet p {font:15px/1.45 system-ui;color:#526279;margin:8px 0 20px}
+.notify-sheet button {width:100%;min-height:46px;border:none;background:none;color:#243451;border-radius:14px;font:600 15px system-ui}
+.notify-sheet .allow {background:#ffcd15;color:#181811}

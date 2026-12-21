@@ -1,3 +1,4 @@
+import { forkJoin } from 'rxjs';
 import { Subscription } from 'rxjs';
 import { Component, OnInit, inject, PLATFORM_ID, OnDestroy, AfterViewInit, ChangeDetectorRef } from '@angular/core';
 import { CommonModule, isPlatformBrowser } from '@angular/common';
@@ -16,11 +17,12 @@ import { WebSocketService } from '../../core/services/websocket.service';
 import { ThemeService } from '../../core/services/theme.service';
 import { GoogleMapService, AutoCompletePlace } from '../../core/services/google-map.service';
 
-declare var L: any;
 declare var google: any;
 
 export interface DynamicVehicleCard {
   id: number | string;
+  vehicleModelId?: number;
+  vehicleSubModelId?: number;
   productId: number;
   code: string;
   name: string;
@@ -65,10 +67,9 @@ export class BookingFlowComponent implements OnInit, AfterViewInit, OnDestroy {
   private cdr = inject(ChangeDetectorRef);
 
   // Dynamic Google Maps API Key from booking_settings (No hardcoded sample places)
-  googleApiKey: string = 'AIzaSyB2dovGx2YDfHA8AKmPsOSp4UAx158pEDs';
+  googleApiKey = this.googleMapService.defaultKey;
   razorpayKey: string = 'rzp_test_mGa2SfsXusZ9u7';
   googlePlacesSuggestions: AutoCompletePlace[] = [];
-  private placesSub: Subscription | null = null;
   private driverStatusSub: Subscription | null = null;
   private driverSyncTimer: any = null;
   isSearchingPlaces: boolean = false;
@@ -115,14 +116,6 @@ export class BookingFlowComponent implements OnInit, AfterViewInit, OnDestroy {
   allSuggestions: SuggestionLocation[] = [];
   filteredSuggestions: SuggestionLocation[] = [];
 
-  // Map Instance Properties
-  private map: any = null;
-  private tileLayer: any = null;
-  private pickupMarker: any = null;
-  private destMarker: any = null;
-  private routePolyline: any = null;
-  private cabMarkers: any[] = [];
-
   // Outstation Mode: 'ONE_WAY' | 'ROUND_TRIP'
   outstationMode: 'ONE_WAY' | 'ROUND_TRIP' = 'ONE_WAY';
 
@@ -153,7 +146,7 @@ export class BookingFlowComponent implements OnInit, AfterViewInit, OnDestroy {
   
   wheelDays: { label: string; date: Date }[] = [];
   wheelHours: string[] = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
-  wheelMinutes: string[] = ['00', '15', '30', '45'];
+  wheelMinutes: string[] = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
   wheelPeriods: string[] = ['AM', 'PM'];
 
   selectedLeaveDayIndex: number = 0;
@@ -162,7 +155,7 @@ export class BookingFlowComponent implements OnInit, AfterViewInit, OnDestroy {
   selectedLeavePeriod: string = 'PM';
 
   selectedReturnDayIndex: number = 1;
-  selectedReturnHour: string = '09';
+  selectedReturnHour: string = '9';
   selectedReturnMinute: string = '00';
   selectedReturnPeriod: string = 'PM';
 
@@ -244,9 +237,7 @@ export class BookingFlowComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     this.detectCurrentLocation();
-    this.placesSub = this.googleMapService.places.subscribe(p => {
-      this.googlePlacesSuggestions = p || [];
-    });
+
     this.checkInitialLocationPermission();
     this.loadBookingSettingsAndMapKey();
     this.wsService.connect();
@@ -263,20 +254,19 @@ export class BookingFlowComponent implements OnInit, AfterViewInit, OnDestroy {
 
   ngAfterViewInit(): void {
     if (isPlatformBrowser(this.platformId)) {
-      setTimeout(() => this.initLeafletMap(), 250);
+      setTimeout(() => this.initMap(), 250);
     }
   }
 
   ngOnDestroy(): void {
-    this.placesSub?.unsubscribe();
-    if (this.map) {
-      this.map.remove();
-      this.map = null;
-    }
+    this.driverStatusSub?.unsubscribe();
+    if (this.driverSyncTimer) clearInterval(this.driverSyncTimer);
+    this.directionsRenderer?.setMap(null);
+    this.googleCabMarkers.forEach(marker => marker.setMap(null));
   }
 
   // ==========================================
-  // GOOGLE MAPS INTERACTIVE INTEGRATION (With OSM Fallback)
+  // GOOGLE MAPS INTERACTIVE INTEGRATION
   // ==========================================
   private googleMap: any = null;
   private googlePickupMarker: any = null;
@@ -285,13 +275,10 @@ export class BookingFlowComponent implements OnInit, AfterViewInit, OnDestroy {
   private directionsService: any = null;
   private directionsRenderer: any = null;
 
-  initLeafletMap(): void {
-    this.initMap();
-  }
 
   initMap(): void {
     if (!isPlatformBrowser(this.platformId)) return;
-    const el = document.getElementById('bookingFlowMap');
+    const el = document.getElementById('rentalPickupMap') || document.getElementById('bookingFlowMap');
     if (!el) return;
 
     if (typeof google !== 'undefined' && google.maps) {
@@ -299,12 +286,12 @@ export class BookingFlowComponent implements OnInit, AfterViewInit, OnDestroy {
     } else {
       this.googleMapService.loadGoogleMaps(this.googleApiKey)
         .then(() => this.initGoogleMap())
-        .catch(() => this.initLeafletMapFallback());
+        .catch(() => this.mapUnavailable());
     }
   }
 
   initGoogleMap(): void {
-    const el = document.getElementById('bookingFlowMap');
+    const el = document.getElementById('rentalPickupMap') || document.getElementById('bookingFlowMap');
     if (!el || typeof google === 'undefined' || !google.maps) return;
 
     const isDark = this.themeService.isDarkMode();
@@ -325,7 +312,10 @@ export class BookingFlowComponent implements OnInit, AfterViewInit, OnDestroy {
     ];
 
     try {
+      this.directionsRenderer?.setMap(null);
+      this.directionsRenderer = null;
       this.googleMap = new google.maps.Map(el, {
+        gestureHandling: 'greedy',
         center: { lat: this.pickupLat, lng: this.pickupLng },
         zoom: this.currentStep === 'SELECT_VEHICLE' ? 14 : 15,
         disableDefaultUI: true,
@@ -337,20 +327,35 @@ export class BookingFlowComponent implements OnInit, AfterViewInit, OnDestroy {
       });
 
       this.plotGooglePickupMarker();
+      this.googleMap.addListener('click', (event: any) => {
+        if (!event.latLng) return;
+        const pickup = this.activeCategory === 'RENTALS' || this.activeCategory === 'EQUIPMENT';
+        if (pickup) {
+          this.googlePickupMarker.setPosition(event.latLng);
+          this.movePin(true, event.latLng);
+        } else if (!this.hasConfirmedDestination && this.currentStep === 'SEARCH_DESTINATION') {
+          const lat = event.latLng.lat(), lng = event.latLng.lng();
+          this.googleMapService.getPlaceDetails(lat, lng, this.googleApiKey).then(place => this.selectGooglePlace(place));
+        } else if (this.currentStep === 'CONFIRM_LOCATION_MAP') {
+          this.googleDestMarker?.setPosition(event.latLng);
+          this.movePin(false, event.latLng);
+        }
+      });
       if (this.nearbyActiveDrivers && this.nearbyActiveDrivers.length > 0) {
         this.plotGoogleNearbyCabs(this.nearbyActiveDrivers);
       } else {
         this.loadNearbyDrivers();
       }
 
-      if (this.currentStep === 'SELECT_VEHICLE' && this.hasConfirmedDestination) {
+      if (this.hasConfirmedDestination && this.activeCategory !== 'RENTALS') {
+        this.plotGoogleDestMarker();
         this.drawGoogleRoute();
       } else if (this.currentStep === 'CONFIRM_LOCATION_MAP') {
         this.plotGoogleDestMarker();
       }
     } catch (e) {
-      console.warn('Google Map init failed, using Leaflet fallback:', e);
-      this.initLeafletMapFallback();
+      console.warn('Google Map init failed:', e);
+      this.mapUnavailable();
     }
   }
 
@@ -362,6 +367,7 @@ export class BookingFlowComponent implements OnInit, AfterViewInit, OnDestroy {
     this.googlePickupMarker = new google.maps.Marker({
       position: { lat: this.pickupLat, lng: this.pickupLng },
       map: this.googleMap,
+      draggable: true,
       title: 'Pickup: ' + this.pickupLocation,
       icon: {
         path: google.maps.SymbolPath.CIRCLE,
@@ -372,6 +378,7 @@ export class BookingFlowComponent implements OnInit, AfterViewInit, OnDestroy {
         strokeWeight: 3
       }
     });
+    this.googlePickupMarker.addListener('dragend', (e: any) => this.movePin(true, e.latLng));
   }
 
   plotGoogleDestMarker(): void {
@@ -382,6 +389,7 @@ export class BookingFlowComponent implements OnInit, AfterViewInit, OnDestroy {
     this.googleDestMarker = new google.maps.Marker({
       position: { lat: this.destLat, lng: this.destLng },
       map: this.googleMap,
+      draggable: true,
       title: 'Destination: ' + this.destinationLocation,
       icon: {
         path: google.maps.SymbolPath.CIRCLE,
@@ -392,6 +400,7 @@ export class BookingFlowComponent implements OnInit, AfterViewInit, OnDestroy {
         strokeWeight: 3
       }
     });
+    this.googleDestMarker.addListener('dragend', (e: any) => this.movePin(false, e.latLng));
     this.googleMap.panTo({ lat: this.destLat, lng: this.destLng });
   }
 
@@ -399,25 +408,34 @@ export class BookingFlowComponent implements OnInit, AfterViewInit, OnDestroy {
   // ==========================================
   // REAL NEARBY DRIVERS INTEGRATION
   // ==========================================
+  catalog: any[] = [];
+  private nearbyRequest = 0;
+  get availableDrivers() {
+    const v = this.selectedVehicle;
+    return v ? this.bookingService.available(this.nearbyActiveDrivers, v.productId, v) : [];
+  }
   loadNearbyDrivers(lat?: number, lng?: number): void {
     const qLat = lat !== undefined ? lat : this.pickupLat;
     const qLng = lng !== undefined ? lng : this.pickupLng;
     if (!qLat || !qLng) return;
 
     const radius = this.bookingSettings?.initialRadiusKm || this.bookingSettings?.maxRadiusKm;
+    const request = ++this.nearbyRequest;
     this.isFetchingNearbyDrivers = true;
     this.bookingService.searchNearbyDrivers(qLat, qLng, radius).subscribe({
       next: (res) => {
+        if (request !== this.nearbyRequest) return;
         this.isFetchingNearbyDrivers = false;
-        if (res && res.success && Array.isArray(res.data)) {
-          this.nearbyActiveDrivers = res.data;
-          this.applyNearbyDriversToVehicles(res.data);
-          this.plotGoogleNearbyCabs(res.data);
-        }
+        this.nearbyActiveDrivers = res?.data || [];
+        this.applyNearbyDriversToVehicles(this.nearbyActiveDrivers);
+        this.plotGoogleNearbyCabs();
       },
-      error: (err) => {
+      error: () => {
+        if (request !== this.nearbyRequest) return;
         this.isFetchingNearbyDrivers = false;
-        console.warn('Error fetching nearby drivers from backend:', err);
+        this.nearbyActiveDrivers = [];
+        this.applyNearbyDriversToVehicles([]);
+        this.plotGoogleNearbyCabs();
       }
     });
   }
@@ -426,49 +444,7 @@ export class BookingFlowComponent implements OnInit, AfterViewInit, OnDestroy {
     if (!drivers || !this.vehiclesList) return;
 
     this.vehiclesList.forEach(v => {
-      const code = v.code;
-      let matching: any[] = [];
-
-      if (code === 'PROD_AUTO') {
-        matching = drivers.filter(d => 
-          (d.selectedVehicleType || '').toUpperCase().includes('AUTO') || 
-          (d.category || '').toUpperCase().includes('AUTO')
-        );
-      } else if (code === 'PROD_BIKE') {
-        matching = drivers.filter(d => 
-          (d.selectedVehicleType || '').toUpperCase().includes('BIKE') && 
-          !(d.selectedMachineryModel || '').toLowerCase().includes('activa')
-        );
-      } else if (code === 'PROD_SCOOTER') {
-        matching = drivers.filter(d => 
-          (d.selectedVehicleType || '').toUpperCase().includes('SCOOTER') || 
-          (d.selectedMachineryModel || '').toLowerCase().includes('activa')
-        );
-      } else if (code === 'PROD_MINI') {
-        matching = drivers.filter(d => 
-          (d.selectedVehicleType || '').toUpperCase().includes('MINI') || 
-          (d.selectedVehicleType || '').toUpperCase().includes('CAR') || 
-          (d.category || '').toUpperCase().includes('HATCHBACK') ||
-          (d.category || '').toUpperCase().includes('CAR') ||
-          (d.selectedMachineryModel || '').toLowerCase().includes('wagonr')
-        );
-      } else if (code === 'PROD_SEDAN') {
-        matching = drivers.filter(d => 
-          (d.selectedVehicleType || '').toUpperCase().includes('SEDAN') || 
-          (d.selectedMachineryModel || '').toLowerCase().includes('dzire')
-        );
-      } else if (code === 'PROD_SUV') {
-        matching = drivers.filter(d => 
-          (d.selectedVehicleType || '').toUpperCase().includes('SUV') || 
-          (d.selectedMachineryModel || '').toLowerCase().includes('innova') ||
-          (d.selectedMachineryModel || '').toLowerCase().includes('xuv')
-        );
-      } else {
-        matching = drivers.filter(d => 
-          (d.selectedVehicleType || '').toUpperCase().includes((v.category || '').toUpperCase())
-        );
-      }
-
+      const matching = this.bookingService.available(drivers, v.productId, v);
       v.nearbyDriversCount = matching.length;
 
       if (matching.length > 0) {
@@ -498,7 +474,7 @@ export class BookingFlowComponent implements OnInit, AfterViewInit, OnDestroy {
     this.googleCabMarkers.forEach(m => m.setMap(null));
     this.googleCabMarkers = [];
 
-    const drivers = driversList !== undefined ? driversList : this.nearbyActiveDrivers;
+    const drivers = this.availableDrivers;
     if (!drivers || !Array.isArray(drivers) || drivers.length === 0) {
       // If no active drivers available in location, do NOT show any markers
       return;
@@ -599,8 +575,10 @@ export class BookingFlowComponent implements OnInit, AfterViewInit, OnDestroy {
       selected = available.find(v => v.code === 'PROD_MINI' || (v.name && v.name.toLowerCase().includes('mini'))) || available[0];
     }
     this.selectedVehicle = selected;
+    this.plotGoogleNearbyCabs();
   }
 
+  private routeVersion = 0;
   drawGoogleRoute(): void {
     if (!this.googleMap || typeof google === 'undefined' || !google.maps) return;
     if (!this.directionsService) {
@@ -609,7 +587,7 @@ export class BookingFlowComponent implements OnInit, AfterViewInit, OnDestroy {
     if (!this.directionsRenderer) {
       this.directionsRenderer = new google.maps.DirectionsRenderer({
         map: this.googleMap,
-        suppressMarkers: false,
+        suppressMarkers: true,
         polylineOptions: {
           strokeColor: '#EAB308',
           strokeWeight: 5,
@@ -626,55 +604,49 @@ export class BookingFlowComponent implements OnInit, AfterViewInit, OnDestroy {
       });
     }
 
+    const renderer = this.directionsRenderer;
+    const request = ++this.routeVersion;
     this.directionsService.route({
       origin: { lat: this.pickupLat, lng: this.pickupLng },
       destination: { lat: this.destLat, lng: this.destLng },
       waypoints: waypoints,
       travelMode: google.maps.TravelMode.DRIVING
     }, (res: any, status: string) => {
-      if (status === 'OK' && res) {
-        this.directionsRenderer.setDirections(res);
+      if (status === 'OK' && res && request === this.routeVersion) {
+        renderer.setDirections(res);
       }
     });
   }
 
 
 
-  initLeafletMapFallback(): void {
-    const el = document.getElementById('bookingFlowMap');
-    if (!el || typeof L === 'undefined') return;
-
-    if (this.map) {
-      this.map.remove();
-      this.map = null;
-    }
-
-    try {
-      this.map = L.map('bookingFlowMap', {
-        center: [this.pickupLat, this.pickupLng],
-        zoom: 14,
-        zoomControl: false,
-        attributionControl: false
-      });
-
-      // Pure OpenStreetMap tiles without any Carto API key requirement
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19
-      }).addTo(this.map);
-
-      const pickupIcon = L.divIcon({
-        className: 'custom-pickup-pin',
-        html: '<div class="pin-pulse-circle"><div class="pin-inner-dot"></div></div>',
-        iconSize: [24, 24],
-        iconAnchor: [12, 12]
-      });
-      this.pickupMarker = L.marker([this.pickupLat, this.pickupLng], { icon: pickupIcon }).addTo(this.map);
-    } catch (e) {
-      console.warn('Fallback map init error', e);
-    }
+  mapUnavailable(): void {
+    this.errorMessage = 'Google Maps could not load. Please retry.';
   }
 
-  
+  private async movePin(pickup: boolean, point: any): Promise<void> {
+    const lat = point.lat(), lng = point.lng();
+    const label = lat.toFixed(6) + ', ' + lng.toFixed(6);
+    if (pickup) {
+      this.pickupLat = lat;
+      this.pickupLng = lng;
+      this.pickupLocation = label;
+      this.loadNearbyDrivers(lat, lng);
+    } else {
+      this.destLat = lat;
+      this.destLng = lng;
+      this.destinationLocation = label;
+    }
+    if (this.hasConfirmedDestination) this.drawGoogleRoute();
+    this.recalculateAuthoritativeQuote();
+    const place = await this.googleMapService.getPlaceDetails(lat, lng, this.googleApiKey);
+    if (pickup && lat === this.pickupLat && lng === this.pickupLng) this.pickupLocation = place.address || label;
+    if (!pickup && lat === this.destLat && lng === this.destLng) {
+      this.destinationLocation = this.destinationSearchQuery = place.address || label;
+    }
+    this.cdr.detectChanges();
+  }
+
   drawRouteOnMap(): void {
     if (this.googleMap) {
       this.drawGoogleRoute();
@@ -697,8 +669,6 @@ export class BookingFlowComponent implements OnInit, AfterViewInit, OnDestroy {
     if (this.googleMap && typeof google !== 'undefined' && google.maps) {
       this.googleMap.panTo({ lat: this.pickupLat, lng: this.pickupLng });
       this.googleMap.setZoom(16);
-    } else if (this.map) {
-      this.map.setView([this.pickupLat, this.pickupLng], 15);
     }
   }
 
@@ -723,8 +693,9 @@ export class BookingFlowComponent implements OnInit, AfterViewInit, OnDestroy {
           this.googleMap.panTo({ lat: this.pickupLat, lng: this.pickupLng });
           this.plotGooglePickupMarker();
         }
-        if (this.map) {
-          this.map.setView([this.pickupLat, this.pickupLng], 15);
+        if (this.hasConfirmedDestination) {
+          this.drawGoogleRoute();
+          this.recalculateAuthoritativeQuote();
         }
         this.cdr.detectChanges();
       }).catch((err) => {
@@ -759,7 +730,11 @@ loadBookingSettingsAndMapKey(): void {
   }
 
   // Real-time Google Maps Places Autocomplete search (No hardcoded sample data)
+  private destinationRequest = 0;
+  private pickupRequest = 0;
+
   onDestinationSearchChange(): void {
+    const request = ++this.destinationRequest;
     const q = (this.destinationSearchQuery || '').trim();
     this.isSelectingDestination = true;
     if (!q || q.length < 1) {
@@ -770,14 +745,18 @@ loadBookingSettingsAndMapKey(): void {
 
     this.isSearchingPlaces = true;
     this.googleMapService.getPlaces(q, this.googleApiKey).then(places => {
+      if (request !== this.destinationRequest || q !== this.destinationSearchQuery.trim()) return;
       this.isSearchingPlaces = false;
       this.googlePlacesSuggestions = places || [];
     }).catch(() => {
+      if (request !== this.destinationRequest) return;
       this.isSearchingPlaces = false;
     });
   }
 
   async selectGooglePlace(place: AutoCompletePlace): Promise<void> {
+    this.destinationRequest++;
+    this.isSearchingPlaces = false;
     this.destinationLocation = place.address || place.title;
     this.destinationSearchQuery = place.title;
     this.isSelectingDestination = false;
@@ -795,16 +774,24 @@ loadBookingSettingsAndMapKey(): void {
       this.destLng = place.lng;
     } else {
       try {
-        const coords = await this.googleMapService.geoCode(place.address, this.googleMap);
+        const coords = await this.googleMapService.geoCode(place.address, this.googleApiKey);
         if (coords) {
           this.destLat = coords.lat;
           this.destLng = coords.lng;
         }
       } catch (e) {
-        console.warn('Geocoding place error', e);
+        this.errorMessage = 'Could not locate this destination. Tap the map to select it.';
+        this.hasConfirmedDestination = false;
+        this.currentStep = 'SEARCH_DESTINATION';
+        setTimeout(() => this.initMap());
+        return;
       }
     }
 
+    if (this.activeCategory === 'OUTSTATION') {
+      this.currentStep = 'SELECT_VEHICLE';
+      this.recalculateAuthoritativeQuote();
+    }
     setTimeout(() => {
       this.initMap();
       if (this.googleMap) {
@@ -878,6 +865,7 @@ loadBookingSettingsAndMapKey(): void {
   }
 
   goBackToSearch(): void {
+    this.clearDestination();
     this.currentStep = 'SEARCH_DESTINATION';
     this.isSelectingDestination = false;
     this.hasConfirmedDestination = false;
@@ -895,6 +883,14 @@ loadBookingSettingsAndMapKey(): void {
   }
 
   clearDestination(): void {
+    ++this.destinationRequest;
+    this.destinationLocation = '';
+    this.hasConfirmedDestination = false;
+    this.googlePlacesSuggestions = [];
+    this.isSearchingPlaces = false;
+    this.googleDestMarker?.setMap(null);
+    this.directionsRenderer?.setMap(null);
+    this.directionsRenderer = null;
     this.destinationSearchQuery = '';
     this.filteredSuggestions = [...this.allSuggestions];
     this.isSelectingDestination = true;
@@ -906,29 +902,48 @@ loadBookingSettingsAndMapKey(): void {
   isSearchingPickupPlaces: boolean = false;
 
   openPickupPicker(): void {
-    this.pickupSearchQuery = '';
-    this.pickupPlaceSuggestions = [];
+    this.isSelectingDestination = false;
+    this.destinationRequest++;
+    this.isSearchingPlaces = false;
+    this.clearPickupSearch();
     this.showPickupSearchModal = true;
   }
 
-  onPickupSearchChange(): void {
-    const q = (this.pickupSearchQuery || '').trim();
-    if (!q) {
-      this.pickupPlaceSuggestions = [];
-      return;
+  clearPickupSearch(): void {
+    ++this.pickupRequest;
+    this.pickupSearchQuery = '';
+    this.pickupPlaceSuggestions = [];
+    this.isSearchingPickupPlaces = false;
+  }
+
+  closePickupPicker(): void {
+    this.clearPickupSearch();
+    this.showPickupSearchModal = false;
+  }
+
+  async onPickupSearchChange(): Promise<void> {
+    const request = ++this.pickupRequest;
+    const q = this.pickupSearchQuery.trim();
+    this.pickupPlaceSuggestions = [];
+    this.isSearchingPickupPlaces = !!q;
+    if (!q) return;
+    try {
+      const places = await this.googleMapService.getPlaces(q, this.googleApiKey);
+      if (request === this.pickupRequest) this.pickupPlaceSuggestions = places || [];
+    } catch {
+      if (request === this.pickupRequest) this.errorMessage = 'Could not search for pickup locations.';
+    } finally {
+      if (request === this.pickupRequest) {
+        this.isSearchingPickupPlaces = false;
+        this.cdr.markForCheck();
+      }
     }
-    this.isSearchingPickupPlaces = true;
-    this.googleMapService.getPlaces(q, this.googleApiKey).then(places => {
-      this.isSearchingPickupPlaces = false;
-      this.pickupPlaceSuggestions = places || [];
-    }).catch(() => {
-      this.isSearchingPickupPlaces = false;
-    });
   }
 
   async selectPickupPlace(place: AutoCompletePlace): Promise<void> {
+    const previous = this.pickupLocation;
     this.pickupLocation = place.address || place.title;
-    this.showPickupSearchModal = false;
+    this.closePickupPicker();
     if (place.lat && place.lng) {
       this.pickupLat = place.lat;
       this.pickupLng = place.lng;
@@ -939,9 +954,16 @@ loadBookingSettingsAndMapKey(): void {
           this.pickupLat = coords.lat;
           this.pickupLng = coords.lng;
         }
-      } catch {}
+      } catch {
+        this.pickupLocation = previous;
+        this.errorMessage = 'Could not locate this pickup. Drag the pickup pin instead.';
+        return;
+      }
     }
     this.recenterMap();
+    this.loadNearbyDrivers(this.pickupLat, this.pickupLng);
+    if (this.hasConfirmedDestination) this.drawGoogleRoute();
+    this.recalculateAuthoritativeQuote();
     if (this.googleMap) {
       this.plotGooglePickupMarker();
     }
@@ -949,7 +971,7 @@ loadBookingSettingsAndMapKey(): void {
   }
 
   useCurrentLocationForPickup(): void {
-    this.showPickupSearchModal = false;
+    this.closePickupPicker();
     this.detectCurrentLocation();
   }
 
@@ -983,51 +1005,21 @@ loadBookingSettingsAndMapKey(): void {
   updateAllVehiclesEstimates(): void {
     if (!this.vehiclesList || this.vehiclesList.length === 0) return;
 
-    if (this.activeCategory === 'RENTALS') {
-      const basePkgFare = this.selectedRentalPackage ? this.selectedRentalPackage.basePackageFare : 1199;
-      this.vehiclesList.forEach(v => {
-        const cat = (v.category || '').toUpperCase();
-        let mult = 1.0;
-        if (cat === 'SEDAN') mult = 1.15;
-        else if (cat === 'SUV') mult = 1.45;
-        else if (cat === 'AUTO') mult = 0.75;
-        else if (cat === 'BIKE') mult = 0.45;
-        v.fare = Math.round(basePkgFare * mult);
-      });
-    } else if (this.activeCategory === 'OUTSTATION') {
-      const dist = this.outstationMode === 'ROUND_TRIP' ? 520.0 : 260.0;
-      this.vehiclesList.forEach(v => {
-        const cat = (v.category || '').toUpperCase();
-        let ratePerKm = 14.0;
-        let driverAllowance = this.outstationMode === 'ROUND_TRIP' ? 800 : 400;
-        if (cat === 'SEDAN') ratePerKm = 16.5;
-        else if (cat === 'SUV') ratePerKm = 21.0;
-        else if (cat === 'MINI') ratePerKm = 13.5;
-        const base = Math.round(dist * ratePerKm + driverAllowance);
-        const tax = Math.round(base * 0.05);
-        v.fare = base + tax;
-      });
-    } else if (this.activeCategory === 'EQUIPMENT') {
-      this.vehiclesList.forEach(v => {
-        v.fare = 1500 * this.machineryDurationHours + (this.operatorRequired ? 800 : 0);
-      });
-    } else {
-      // DAILY_RIDES: Preserve Figma catalog prices
-      const figmaPrices: { [code: string]: number } = {
-        'PROD_AUTO': 143,
-        'PROD_BIKE': 98,
-        'PROD_SCOOTER': 100,
-        'PROD_MINI': 243,
-        'PROD_SEDAN': 165,
-        'PROD_SUV': 225
-      };
-      this.vehiclesList.forEach(v => {
-        v.fare = figmaPrices[v.code] || v.baseFareForPackage || v.fare || 143;
-      });
-    }
+    this.vehiclesList.forEach(v=>v.fare=0);
   }
 
   setCategory(cat: 'DAILY_RIDES' | 'RENTALS' | 'OUTSTATION' | string): void {
+    if (this.activeCategory !== cat) {
+      this.scheduledPickupIso = this.scheduledReturnIso = '';
+      this.scheduleDisplayString = this.roundTripDisplayString = '';
+      this.hasStop = false;
+      this.outstationMode = 'ONE_WAY';
+      this.hasConfirmedDestination = false;
+      this.destinationLocation = this.destinationSearchQuery = '';
+      this.currentStep = 'SEARCH_DESTINATION';
+      this.currentRentalStep = 'SELECT_PACKAGE_AND_CAR';
+      setTimeout(() => this.initMap());
+    }
     this.activeCategory = cat;
     this.updateAllVehiclesEstimates();
     const available = this.displayedVehiclesList;
@@ -1042,6 +1034,7 @@ loadBookingSettingsAndMapKey(): void {
     this.cdr.detectChanges();
   }
 
+  // The picker uses local calendar days.
   buildWheelDays(): void {
     const days: { label: string; date: Date }[] = [];
     const now = new Date();
@@ -1061,13 +1054,15 @@ loadBookingSettingsAndMapKey(): void {
 
   initScheduleStrings(): void {
     const now = new Date();
+    now.setMinutes(now.getMinutes() + 15);
+    this.selectedLeaveDayIndex = now.toDateString() === new Date().toDateString() ? 0 : 1;
     let hours = now.getHours();
     const period = hours >= 12 ? 'PM' : 'AM';
     hours = hours % 12 || 12;
-    const hourStr = hours.toString().padStart(2, '0');
+    const hourStr = String(hours);
     
     this.selectedLeaveHour = hourStr;
-    this.selectedLeaveMinute = '30';
+    this.selectedLeaveMinute = String(now.getMinutes()).padStart(2, '0');
     this.selectedLeavePeriod = period;
 
     // Default to Instant Ride (Ride Now). scheduledPickupIso remains empty until customer schedules.
@@ -1077,6 +1072,7 @@ loadBookingSettingsAndMapKey(): void {
 
   clearSchedule(e?: Event): void {
     if (e) e.stopPropagation();
+    this.scheduledReturnIso = this.roundTripDisplayString = '';
     this.scheduledPickupIso = '';
     this.scheduleDisplayString = '';
     this.recalculateAuthoritativeQuote();
@@ -1107,7 +1103,7 @@ loadBookingSettingsAndMapKey(): void {
 
   loadCatalogAndRentalPackages(): void {
     if (!isPlatformBrowser(this.platformId)) {
-      this.buildFallbackVehicleCards();
+      this.clearUnavailableVehicles();
       this.loadDefaultRentalPackages();
       return;
     }
@@ -1115,16 +1111,19 @@ loadBookingSettingsAndMapKey(): void {
     this.isLoadingProducts = true;
     
     // 1. Fetch dynamic products from backend
-    this.bookingService.getActiveProducts().subscribe({
-      next: (res) => {
+    forkJoin({products:this.bookingService.bookableProducts(), catalog:this.bookingService.vehicleCatalog()}).subscribe({
+      next: ({products:res,catalog}) => {
+        this.catalog = catalog.data || [];
         this.isLoadingProducts = false;
         const products = res?.data || (Array.isArray(res) ? res : []);
         this.allProducts = products.filter(p => p.active !== false);
         this.buildVehicleCards();
+        this.recalculateAuthoritativeQuote();
       },
       error: () => {
         this.isLoadingProducts = false;
-        this.buildFallbackVehicleCards();
+        this.clearUnavailableVehicles();
+        this.recalculateAuthoritativeQuote();
       }
     });
 
@@ -1160,127 +1159,17 @@ loadBookingSettingsAndMapKey(): void {
     this.selectedRentalPackage = this.rentalPackages[2];
   }
 
-  buildFallbackVehicleCards(): void {
-    // Exact vehicle cards matching Figma Screenshot 2 & 3
-    this.vehiclesList = [
-      {
-        id: 3,
-        productId: 3,
-        code: 'PROD_AUTO',
-        name: 'Auto',
-        category: 'Auto',
-        nearbyDriversCount: 8,
-        tag: 'Reliable 3-wheeler auto rickshaw',
-        seats: 3,
-        fare: 143,
-        eta: '4 min • Drop by 11:39 PM',
-        icon: '🛺',
-        fleet: ['Bajaj Compact', 'Piaggio Ape', 'TVS King'],
-        baseFareForPackage: 143,
-        extraKmRate: 14.0,
-        extraMinRate: 1.5,
-        description: 'Convenient 3-wheeler auto ride with doorstep pickup.'
-      },
-      {
-        id: 4,
-        productId: 4,
-        code: 'PROD_BIKE',
-        name: 'Bike',
-        category: 'Bike',
-        nearbyDriversCount: 18,
-        tag: 'Fastest 2-wheeler city bike ride',
-        seats: 1,
-        fare: 98,
-        eta: '4 min • Drop by 11:39 PM',
-        icon: '🏍️',
-        fleet: ['Honda Shine', 'Hero Splendor', 'Bajaj Pulsar'],
-        baseFareForPackage: 98,
-        extraKmRate: 9.0,
-        extraMinRate: 1.0,
-        description: 'Beat traffic with swift 2-wheeler motorcycle rides.'
-      },
-      {
-        id: 5,
-        productId: 5,
-        code: 'PROD_SCOOTER',
-        name: 'Scooter',
-        category: 'Bike',
-        nearbyDriversCount: 12,
-        tag: 'Easy city gearless scooter ride',
-        seats: 1,
-        fare: 100,
-        eta: '3 min • Drop by 11:38 PM',
-        icon: '🛵',
-        fleet: ['Honda Activa', 'TVS Jupiter', 'Suzuki Access'],
-        baseFareForPackage: 100,
-        extraKmRate: 9.5,
-        extraMinRate: 1.0,
-        description: 'Smooth gearless scooter ride for comfortable short hops.'
-      },
-      {
-        id: 6,
-        productId: 6,
-        code: 'PROD_MINI',
-        name: 'Mini',
-        category: 'Hatchback',
-        nearbyDriversCount: 15,
-        tag: 'Affordable, compact 4-seater hatchback',
-        seats: 4,
-        fare: 243,
-        eta: '4 min • Drop by 11:39 PM',
-        icon: '🚗',
-        fleet: ['Maruti Suzuki WagonR', 'Tata Tiago', 'Hyundai Grand i10'],
-        baseFareForPackage: 243,
-        extraKmRate: 16.0,
-        extraMinRate: 2.0,
-        description: 'Pocket-friendly AC hatchbacks for everyday commuting.'
-      },
-      {
-        id: 7,
-        productId: 7,
-        code: 'PROD_SEDAN',
-        name: 'Prime Sedan',
-        category: 'Sedan',
-        nearbyDriversCount: 22,
-        tag: 'Spacious top-rated sedans with extra legroom',
-        seats: 4,
-        fare: 165,
-        eta: '3 min • Drop by 11:38 PM',
-        icon: '🚘',
-        fleet: ['Maruti Suzuki Dzire', 'Honda Amaze', 'Hyundai Aura'],
-        baseFareForPackage: 165,
-        extraKmRate: 17.0,
-        extraMinRate: 2.0,
-        description: 'Top-rated drivers, comfortable sedans with generous boot space.'
-      },
-      {
-        id: 8,
-        productId: 8,
-        code: 'PROD_SUV',
-        name: 'Prime SUV',
-        category: 'SUV',
-        nearbyDriversCount: 43,
-        tag: 'Spacious SUVs',
-        seats: 6,
-        fare: 225,
-        eta: '1 min • Drop by 11:36 PM',
-        icon: '🚙',
-        fleet: ['Toyota Innova', 'Maruti Suzuki Ertiga', 'Mahindra Marazzo'],
-        baseFareForPackage: 225,
-        extraKmRate: 21.0,
-        extraMinRate: 2.5,
-        description: 'Spacious 6-seater premium SUVs for families & groups.'
-      }
-    ];
-    this.updateAllVehiclesEstimates();
-    const available = this.displayedVehiclesList;
-    this.selectInitialOrPreferredVehicle(available);
+  clearUnavailableVehicles(): void {
+    this.vehiclesList = [];
+    this.selectedVehicle = null;
+    this.currentQuotation = null;
+    this.errorMessage = 'No priced vehicles are available. Please try again later.';
   }
 
   buildVehicleCards(): void {
     const cards: DynamicVehicleCard[] = [];
     const orderKeys = ['PROD_AUTO', 'PROD_BIKE', 'PROD_SCOOTER', 'PROD_MINI', 'PROD_SEDAN', 'PROD_SUV'];
-    const rideProducts = this.allProducts.filter(p => orderKeys.includes(p.code));
+    const rideProducts = this.allProducts.filter(p => orderKeys.includes(p.code) || (p.productType === 'RIDE' && this.bookingService.variants(this.catalog,p.id).length > 0));
 
     // Order priority mapping matching Figma Screenshot 2/3
     const figmaVehicleSpecs: { [code: string]: { name: string; fare: number; eta: string; icon: string; seats: number; tag: string; nearbyDriversCount: number } } = {
@@ -1313,16 +1202,19 @@ loadBookingSettingsAndMapKey(): void {
           tag: 'Comfortable ride'
         };
 
-        cards.push({
-          id: p.id,
+        const variants = this.bookingService.variants(this.catalog, p.id);
+        for (const variant of variants.length ? variants : [{}]) cards.push({
+          id: variant.id || p.id,
+          vehicleModelId: variant.vehicleModelId,
+          vehicleSubModelId: variant.vehicleSubModelId,
           productId: p.id,
           code: p.code,
-          name: spec.name,
+          name: variant.name || spec.name,
           category: p.category || 'SEDAN',
           tag: spec.tag,
-          seats: spec.seats,
+          seats: variant.seatCount || spec.seats,
           fare: spec.fare,
-          eta: spec.eta,
+          eta: 'Checking availability',
           icon: spec.icon,
           imageUrl: p.imageUrl,
           fleet: ['Verified fleet'],
@@ -1330,13 +1222,13 @@ loadBookingSettingsAndMapKey(): void {
           extraKmRate: 15.0,
           extraMinRate: 1.5,
           description: p.description || spec.tag,
-          nearbyDriversCount: spec.nearbyDriversCount || 15
+          nearbyDriversCount: 0
         });
       });
       this.vehiclesList = cards;
         if (this.nearbyActiveDrivers.length > 0) { this.applyNearbyDriversToVehicles(this.nearbyActiveDrivers); } else { this.loadNearbyDrivers(); }
     } else {
-      this.buildFallbackVehicleCards();
+      this.clearUnavailableVehicles();
     }
 
     this.updateAllVehiclesEstimates();
@@ -1345,8 +1237,10 @@ loadBookingSettingsAndMapKey(): void {
   }
 
   setOutstationMode(mode: 'ONE_WAY' | 'ROUND_TRIP'): void {
+    if (this.outstationMode === mode) return;
     this.outstationMode = mode;
-    this.computeIsoTimestamps();
+    this.scheduledReturnIso = this.roundTripDisplayString = '';
+    if (mode === 'ROUND_TRIP') this.openScheduleModal();
     this.updateAllVehiclesEstimates();
     this.recalculateAuthoritativeQuote();
     this.cdr.detectChanges();
@@ -1365,6 +1259,7 @@ loadBookingSettingsAndMapKey(): void {
 
   selectVehicle(v: DynamicVehicleCard): void {
     this.selectedVehicle = v;
+    this.plotGoogleNearbyCabs();
     if (this.nearbyActiveDrivers && this.nearbyActiveDrivers.length > 0) {
       this.applyNearbyDriversToVehicles(this.nearbyActiveDrivers);
     }
@@ -1381,7 +1276,17 @@ loadBookingSettingsAndMapKey(): void {
     this.activeVehicleInfoModal = null;
   }
 
+  scheduleError = '';
+  get roundTrip(): boolean {
+    return this.activeCategory === 'OUTSTATION' && this.outstationMode === 'ROUND_TRIP';
+  }
+
   openScheduleModal(): void {
+    this.scheduleError = '';
+    if (!this.scheduledPickupIso) {
+      this.buildWheelDays();
+      this.initScheduleStrings();
+    }
     this.showScheduleModal = true;
   }
 
@@ -1397,10 +1302,20 @@ loadBookingSettingsAndMapKey(): void {
     if (this.selectedLeavePeriod === 'AM' && hour === 12) hour = 0;
     dateObj.setHours(hour, parseInt(this.selectedLeaveMinute || '15', 10), 0, 0);
 
-    this.scheduledPickupIso = dateObj.toISOString();
+    if (!(dateObj.getTime() > Date.now())) {
+      this.scheduleError = 'Choose a future pickup time.';
+      return;
+    }
+    const previous = [this.scheduledPickupIso, this.scheduledReturnIso, this.scheduleDisplayString, this.roundTripDisplayString];
     const dayLabel = this.selectedLeaveDayIndex === 0 ? 'Today' : (this.selectedLeaveDayIndex === 1 ? 'Tomorrow' : day.label);
     this.scheduleDisplayString = dayLabel + ', ' + this.selectedLeaveHour + ':' + this.selectedLeaveMinute + ' ' + (this.selectedLeavePeriod ? this.selectedLeavePeriod.toLowerCase() : 'pm');
     
+    this.computeIsoTimestamps();
+    if (this.roundTrip && this.scheduledReturnIso <= this.scheduledPickupIso) {
+      [this.scheduledPickupIso, this.scheduledReturnIso, this.scheduleDisplayString, this.roundTripDisplayString] = previous;
+      this.scheduleError = 'Return must be after pickup.';
+      return;
+    }
     this.showScheduleModal = false;
     this.recalculateAuthoritativeQuote();
     this.cdr.detectChanges();
@@ -1427,12 +1342,17 @@ loadBookingSettingsAndMapKey(): void {
   /**
    * Generates authoritative server quotation using POST /api/v1/bookings/quote
    */
+  private quoteVersion = 0;
   recalculateAuthoritativeQuote(): void {
-    if (!this.selectedVehicle) return;
+    const version = ++this.quoteVersion;
+    this.currentQuotation = null;
+    this.isCalculatingFare = false;
+    if (this.activeCategory === 'DAILY_RIDES' && !this.hasConfirmedDestination) return;
+    if (!this.selectedVehicle || (this.activeCategory === 'RENTALS' && !this.selectedRentalPackage)) return;
 
     let bType = 'LOCAL_RIDE';
-    let dist = 12.0;
-    let hours = 0.5;
+    let dist = 0;
+    let hours = 0;
 
     if (this.activeCategory === 'RENTALS') {
       bType = 'RENTAL';
@@ -1440,8 +1360,13 @@ loadBookingSettingsAndMapKey(): void {
       hours = this.selectedRentalPackage ? this.selectedRentalPackage.includedHours : 4.0;
     } else if (this.activeCategory === 'OUTSTATION') {
       bType = 'OUTSTATION';
-      dist = this.outstationMode === 'ROUND_TRIP' ? 520.0 : 260.0;
-      hours = this.outstationMode === 'ROUND_TRIP' ? 48.0 : 8.0;
+      if (!this.hasConfirmedDestination) {
+        this.isCalculatingFare = false;
+        return;
+      }
+      dist = 0;
+      hours = this.roundTrip && this.scheduledReturnIso
+        ? (Date.parse(this.scheduledReturnIso) - Date.parse(this.scheduledPickupIso)) / 3600000 : 0;
     } else if (this.activeCategory === 'EQUIPMENT') {
       bType = 'HEAVY_EQUIPMENT';
       dist = 10.0;
@@ -1453,27 +1378,41 @@ loadBookingSettingsAndMapKey(): void {
       productId: this.selectedVehicle.productId,
       pickupLatitude: this.pickupLat,
       pickupLongitude: this.pickupLng,
-      dropLatitude: this.destLat,
-      dropLongitude: this.destLng,
+      dropLatitude: this.activeCategory === 'RENTALS' ? undefined : this.destLat,
+      dropLongitude: this.activeCategory === 'RENTALS' ? undefined : this.destLng,
       pickupAddress: this.pickupLocation,
       destinationAddress: this.destinationLocation,
       scheduledPickupAt: this.scheduledPickupIso || undefined,
       returnAt: (this.outstationMode === 'ROUND_TRIP' && this.scheduledReturnIso) ? this.scheduledReturnIso : undefined,
-      rentalPackageId: this.selectedRentalPackage ? this.selectedRentalPackage.id : undefined,
-      rentalPackageName: this.selectedRentalPackage ? this.selectedRentalPackage.name : undefined,
-      outstationTripType: this.outstationMode,
+      rentalPackageId: bType === 'RENTAL' && this.selectedRentalPackage ? this.selectedRentalPackage.id : undefined,
+      rentalPackageName: bType === 'RENTAL' && this.selectedRentalPackage ? this.selectedRentalPackage.name : undefined,
+      outstationTripType: bType === 'OUTSTATION' ? this.outstationMode : undefined,
       distanceKm: dist,
       durationHours: hours,
       waitingMinutes: 0,
       operatorRequired: this.operatorRequired
     };
 
+    if (this.displayedVehiclesList.length) {
+      for (const vehicle of this.displayedVehiclesList) {
+        if (vehicle === this.selectedVehicle) continue;
+        this.bookingService.getAuthoritativeQuote({ ...quoteReq, productId: vehicle.productId }).subscribe({
+          next: res => {
+            if (version === this.quoteVersion && res.data) vehicle.fare = res.data.totalEstimatedFare;
+          },
+          error: () => { /* The selected vehicle always requires a fresh quote. */ }
+        });
+      }
+    }
+
     this.isCalculatingFare = true;
     this.bookingService.getAuthoritativeQuote(quoteReq).subscribe({
       next: (res) => {
+        if (version !== this.quoteVersion) return;
         this.isCalculatingFare = false;
         if (res && res.data) {
           this.currentQuotation = res.data;
+          if (this.errorMessage.startsWith('Waiting for an updated fare') || this.errorMessage.startsWith('Pricing unavailable')) this.errorMessage = '';
           const q = res.data;
           const bd = q.itemizedFareBreakdown || {};
 
@@ -1490,43 +1429,20 @@ loadBookingSettingsAndMapKey(): void {
           };
 
           if (this.selectedVehicle) {
-            if (this.activeCategory === 'DAILY_RIDES') {
-              // Retain Figma standard city fare
-              this.selectedVehicle.fare = this.selectedVehicle.baseFareForPackage || this.selectedVehicle.fare;
-            } else {
-              this.selectedVehicle.fare = q.totalEstimatedFare || bd.totalAmount || this.selectedVehicle.fare;
-            }
+            this.selectedVehicle.fare = q.totalEstimatedFare ?? this.selectedVehicle.fare;
           }
         }
       },
       error: () => {
+        if (version !== this.quoteVersion) return;
         this.isCalculatingFare = false;
-        this.fallbackQuotationCalculation(dist, hours);
+        if (this.selectedVehicle) this.selectedVehicle.fare=0;
+        this.errorMessage='Pricing unavailable for this vehicle. Choose another or retry.';
       }
     });
   }
 
-  fallbackQuotationCalculation(dist: number, hours: number): void {
-    const base = Math.round(dist * 13.0);
-    const tax = Math.round(base * 0.05);
-    const fee = 18;
-    const total = base + tax + fee;
 
-    this.estimatedFareDetails = {
-      baseFare: base,
-      distanceAmount: base,
-      timeAmount: 0,
-      extraKmCharge: 0,
-      nightAllowance: 0,
-      driverAllowance: 0,
-      taxes: tax,
-      convenienceFee: fee,
-      totalFare: total
-    };
-    if (this.selectedVehicle) {
-      this.selectedVehicle.fare = total;
-    }
-  }
 
   openReviewBooking(): void {
     this.showReviewBookingSheet = true;
@@ -1568,10 +1484,9 @@ loadBookingSettingsAndMapKey(): void {
           this.googleMap.panTo({ lat: this.pickupLat, lng: this.pickupLng });
           this.plotGooglePickupMarker();
         }
-        if (this.map) {
-          this.map.setView([this.pickupLat, this.pickupLng], 15);
-          this.plotPickupMarker();
-          this.drawRouteOnMap();
+        if (this.hasConfirmedDestination) {
+          this.drawGoogleRoute();
+          this.recalculateAuthoritativeQuote();
         }
       }).catch((err) => {
         console.warn('Location request error in booking flow:', err);
@@ -1626,40 +1541,25 @@ loadBookingSettingsAndMapKey(): void {
     });
   }
 
-  selectStopPlace(place: AutoCompletePlace): void {
-    this.stopAddress = place.title + (place.address ? ', ' + place.address : '');
-    this.googleMapService.geoCode(place.address || place.title).then(coords => {
-      if (coords && coords.lat) {
-        this.stopLat = coords.lat;
-        this.stopLng = coords.lng;
-      } else {
-        this.stopLat = (this.pickupLat + this.destLat) / 2;
-        this.stopLng = (this.pickupLng + this.destLng) / 2;
-      }
+  async selectStopPlace(place: AutoCompletePlace): Promise<void> {
+    const address = place.address || place.title;
+    try {
+      const point = place.lat && place.lng ? { lat: place.lat, lng: place.lng }
+        : await this.googleMapService.geoCode(address);
+      this.stopAddress = address;
+      this.stopLat = point.lat;
+      this.stopLng = point.lng;
       this.hasStop = true;
       this.showEditStopModal = false;
       this.drawRouteOnMap();
       this.recalculateAuthoritativeQuote();
-    });
+    } catch {
+      this.errorMessage = 'Could not locate the stop. Choose another address.';
+    }
   }
 
   saveStopManual(address: string): void {
-    if (address && address.trim()) {
-      this.stopAddress = address.trim();
-      this.googleMapService.geoCode(this.stopAddress).then(coords => {
-        if (coords && coords.lat) {
-          this.stopLat = coords.lat;
-          this.stopLng = coords.lng;
-        } else {
-          this.stopLat = (this.pickupLat + this.destLat) / 2;
-          this.stopLng = (this.pickupLng + this.destLng) / 2;
-        }
-        this.hasStop = true;
-        this.showEditStopModal = false;
-        this.drawRouteOnMap();
-        this.recalculateAuthoritativeQuote();
-      });
-    }
+    if (address.trim()) this.selectStopPlace({ title: address.trim(), address: address.trim() });
   }
 
   removeStop(e?: Event): void {
@@ -1706,6 +1606,7 @@ loadBookingSettingsAndMapKey(): void {
   confirmAndDispatchBooking(): void {
     if (!this.selectedVehicle) return;
 
+    if (this.isBookingSubmitting || !this.validateTrip()) return;
     this.isBookingSubmitting = true;
     this.errorMessage = '';
 
@@ -1724,23 +1625,27 @@ loadBookingSettingsAndMapKey(): void {
     const payload: any = {
       productId: this.selectedVehicle.productId,
       bookingType,
+      vehicleModelId:this.selectedVehicle.vehicleModelId,
+      vehicleSubModelId:this.selectedVehicle.vehicleSubModelId,
       rentalPackageId: packageId,
       outstationTripType: this.activeCategory === 'OUTSTATION' ? this.outstationMode : undefined,
       pickupLatitude: this.pickupLat,
       pickupLongitude: this.pickupLng,
       pickupAddress: this.pickupLocation,
-      dropLatitude: this.destLat,
-      dropLongitude: this.destLng,
-      dropAddress: this.destinationLocation,
+      dropLatitude: this.activeCategory === 'RENTALS' ? undefined : this.destLat,
+      dropLongitude: this.activeCategory === 'RENTALS' ? undefined : this.destLng,
+      dropAddress: this.activeCategory === 'RENTALS' ? undefined : this.destinationLocation,
       stopAddress: this.hasStop ? this.stopAddress : undefined,
       stopLatitude: this.hasStop ? this.stopLat : undefined,
       stopLongitude: this.hasStop ? this.stopLng : undefined,
       paymentMethod: this.paymentMode.toUpperCase(),
-      scheduledAt: this.scheduledPickupIso || undefined,
+      scheduledPickupAt: this.scheduledPickupIso || undefined,
       returnAt: this.outstationMode === 'ROUND_TRIP' ? this.scheduledReturnIso : undefined,
       operatorRequired: this.operatorRequired,
-      estimatedDistanceKm: this.currentQuotation?.estimatedDistanceKm || 12.0,
-      estimatedFare: this.selectedVehicle.fare
+      rentalPackage: packageId ? this.selectedRentalPackage?.name : undefined,
+      distanceKm: this.currentQuotation?.estimatedDistanceKm,
+      durationHours: this.currentQuotation?.estimatedDurationHours,
+      estimatedFare: this.currentQuotation?.totalEstimatedFare
     };
 
     this.bookingService.createBooking(payload).subscribe({
@@ -1765,6 +1670,7 @@ loadBookingSettingsAndMapKey(): void {
       },
       error: (err) => {
         this.isBookingSubmitting = false;
+        if(err.status===409) this.recalculateAuthoritativeQuote();
         this.errorMessage = err?.error?.message || 'Failed to confirm booking. Please try again.';
       }
     });
@@ -1799,9 +1705,9 @@ loadBookingSettingsAndMapKey(): void {
 
   proceedToRentalConfirmPickup(): void {
     this.currentRentalStep = 'CONFIRM_PICKUP';
+    setTimeout(() => this.initMap());
     if (isPlatformBrowser(this.platformId)) {
       setTimeout(() => {
-        if (this.map) this.map.invalidateSize();
         if (this.googleMap && typeof google !== 'undefined' && google.maps) {
           google.maps.event.trigger(this.googleMap, 'resize');
         }
@@ -1810,6 +1716,7 @@ loadBookingSettingsAndMapKey(): void {
   }
 
   backToRentalPackageSelect(): void {
+    setTimeout(() => this.initMap());
     this.currentRentalStep = 'SELECT_PACKAGE_AND_CAR';
   }
 
@@ -1827,6 +1734,7 @@ loadBookingSettingsAndMapKey(): void {
     this.currentStep = 'SELECT_VEHICLE';
 
     // Calculate routing & quote
+    this.plotGoogleDestMarker();
     this.drawRouteOnMap();
     this.updateAllVehiclesEstimates();
     this.recalculateAuthoritativeQuote();
@@ -1837,7 +1745,24 @@ loadBookingSettingsAndMapKey(): void {
     this.showScheduleModal = true;
   }
 
+  private validateTrip(): boolean {
+    this.errorMessage = '';
+    if (this.scheduledPickupIso && !(Date.parse(this.scheduledPickupIso) > Date.now())
+        || this.roundTrip && (!this.scheduledPickupIso || this.scheduledReturnIso <= this.scheduledPickupIso)) {
+      this.openScheduleModal();
+      this.scheduleError = 'Choose a future pickup and a later return for round trips.';
+      return false;
+    }
+    if (!this.currentQuotation || this.currentQuotation.productId !== this.selectedVehicle?.productId || !this.currentQuotation.totalEstimatedFare) {
+      this.errorMessage = 'Waiting for an updated fare. Please try again.';
+      if (!this.isCalculatingFare) this.recalculateAuthoritativeQuote();
+      return false;
+    }
+    return true;
+  }
+
   openReviewBookingSheet(): void {
+    if (!this.validateTrip()) return;
     this.showReviewBookingSheet = true;
   }
 

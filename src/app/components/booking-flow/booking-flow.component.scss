@@ -4006,3 +4006,50 @@
     text-align: center !important;
   }
 }
+
+.screen-select-vehicle {
+  position: fixed; inset: 0; z-index: 80;
+  .upper-map { min-height: 72px !important; flex: 1 1 auto !important; }
+  .vehicles-bottom-drawer {
+    display: flex; flex-direction: column; min-height: 0; flex: 0 1 auto;
+    padding-bottom: calc(82px + env(safe-area-inset-bottom)) !important;
+    .vehicles-selection-list { min-height: 0; max-height: 34dvh !important; }
+    .vehicle-option-card { flex-shrink: 0; }
+    .vehicle-title-box { flex: 1; min-width: 0; }
+    .card-right-section { margin-left: auto; white-space: nowrap; }
+    .daily-actions {
+      position: fixed; bottom: 0; left: 0; right: 0; max-width: 480px;
+      margin: auto; background: var(--surface, white); box-sizing: border-box;
+      padding: 10px 14px calc(14px + env(safe-area-inset-bottom));
+      .now-clock-btn.is-scheduled { width: 42%; min-width: 0; }
+      .primary-yellow-cta-btn { min-width: 0; flex: 1; }
+    }
+  }
+}
+.schedule-picker-sheet .wheel-picker-columns {
+  display: grid !important; grid-template-columns: 1fr 52px 52px 58px;
+  height: auto !important; padding: 10px 4px !important; gap: 4px !important;
+  .wheel-select { width: 100% !important; min-width: 0; padding: 10px 0 !important; font-size: 14px !important; }
+}
+.schedule-link { background: var(--surface, white); color: inherit; padding: 12px; border: 1px solid #ccd4de; border-radius: 12px; }
+.rentals-package-view { padding-bottom: 190px; }
+.rentals-package-view .sticky-bottom-action-bar { display: grid; grid-template-columns: auto 1fr; gap: 6px; }
+.rentals-package-view .payment-mode-bar-row { grid-column: 1 / -1; }
+#rentalPickupMap { position:absolute; inset:0; height:100%; width:100%; }
+
+.error-banner { position: fixed; top: 10px; left: 5%; right: 5%; z-index: 10000; background: #fff0e7; color: #952d0a; padding: 12px; border-radius: 10px; }
+
+.pickup-overlay { height: 100dvh; overscroll-behavior: contain; }
+.pickup-sheet {
+  box-sizing: border-box; width: 100%; max-width: 480px; max-height: 85dvh;
+  background: white; border-radius: 20px 20px 0 0; padding: 18px 16px max(20px, env(safe-area-inset-bottom));
+  overflow-y: auto; overscroll-behavior: contain;
+  .search-input-box { width: 100%; box-sizing: border-box; }
+  input { min-width: 0; font-size: 16px !important; }
+  button { flex-shrink: 0; min-width: 32px; min-height: 32px; }
+}
+.suggestions-list-card .places-empty-row {
+  padding: 12px 14px; line-height: 1.45; overflow-wrap: anywhere;
+  color: var(--text-secondary, #526174); font-size: 13px;
+}
+.destination-input { min-width: 0; }

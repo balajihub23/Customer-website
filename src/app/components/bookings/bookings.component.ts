@@ -1,3 +1,4 @@
+import { GoogleMapService } from '../../core/services/google-map.service';
 import { Component, OnInit, inject, PLATFORM_ID, OnDestroy } from '@angular/core';
 import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -15,7 +16,6 @@ import { AuthService } from '../../core/services/auth.service';
 import { ThemeService } from '../../core/services/theme.service';
 import { BottomNavComponent } from '../../shared/components/bottom-nav/bottom-nav.component';
 
-declare var L: any;
 
 @Component({
   selector: 'app-bookings',
@@ -131,16 +131,20 @@ export class BookingsComponent implements OnInit, OnDestroy {
     this.applyTabFilter();
   }
 
+  ongoingCount = 0;
+
   applyTabFilter(): void {
+    const ongoingStatuses = [
+      'PENDING', 'CONFIRMED', 'SCHEDULED', 'SEARCHING_DRIVER',
+      'ASSIGNED', 'ACCEPTED', 'DRIVER_ON_THE_WAY', 'ARRIVED',
+      'STARTED', 'IN_PROGRESS'
+    ];
+    const ongoing = this.bookingsList.filter(b =>
+      ongoingStatuses.includes((b.status || '').toUpperCase())
+    );
+    this.ongoingCount = ongoing.length;
     if (this.activeTab === 'Ongoing') {
-      const ongoingStatuses = [
-        'PENDING', 'CONFIRMED', 'SCHEDULED', 'SEARCHING_DRIVER', 
-        'ASSIGNED', 'ACCEPTED', 'DRIVER_ON_THE_WAY', 'ARRIVED', 
-        'STARTED', 'IN_PROGRESS'
-      ];
-      this.filteredBookings = this.bookingsList.filter(b => 
-        ongoingStatuses.includes((b.status || '').toUpperCase())
-      );
+      this.filteredBookings = ongoing;
     } else if (this.activeTab === 'Completed') {
       this.filteredBookings = this.bookingsList.filter(b => 
         (b.status || '').toUpperCase() === 'COMPLETED'
@@ -188,7 +192,7 @@ export class BookingsComponent implements OnInit, OnDestroy {
     this.liveTracking = null;
     this.allocationProgress = null;
     if (this.map) {
-      this.map.remove();
+      this.driverMarker?.setMap(null);
       this.map = null;
     }
   }
@@ -212,7 +216,7 @@ export class BookingsComponent implements OnInit, OnDestroy {
       next: (res) => {
         if (res && res.data) {
           this.liveTracking = res.data;
-          setTimeout(() => this.initLeafletMap(), 200);
+          setTimeout(() => this.initOrUpdateMap(), 200);
         }
       }
     });
@@ -244,12 +248,14 @@ export class BookingsComponent implements OnInit, OnDestroy {
   }
 
   handleWebSocketEvent(event: BookingLifecycleEvent): void {
-    console.log('[Rentron Bookings] WS event received:', event);
-    if (!event || !this.selectedBooking) return;
-
-    if (event.bookingId === this.selectedBooking.id) {
-      const newStatus = event.eventType;
-      this.selectedBooking.status = newStatus;
+    if (event?.eventType === 'OFFER_REJECTED' || event?.eventType?.startsWith('TIP_')) return;
+    if (!event?.bookingId) return;
+    const statuses: Record<string, string> = {
+      DRIVER_ASSIGNED: 'ASSIGNED', DRIVER_ARRIVED: 'ARRIVED', RIDE_STARTED: 'STARTED', RIDE_COMPLETED: 'COMPLETED'
+    };
+    const newStatus = event.payload?.status || statuses[event.eventType] || event.eventType;
+    if (event.bookingId === this.selectedBooking?.id) {
+      if (newStatus !== 'DRIVER_LOCATION_UPDATED') this.selectedBooking.status = newStatus;
 
       if (newStatus === 'DRIVER_ASSIGNED' || newStatus === 'ASSIGNED' || newStatus === 'DRIVER_ON_THE_WAY' || newStatus === 'ARRIVED' || newStatus === 'STARTED') {
         this.activeDetailView = 'IN_PROGRESS';
@@ -257,7 +263,7 @@ export class BookingsComponent implements OnInit, OnDestroy {
       } else if (newStatus === 'DRIVER_LOCATION_UPDATED') {
         const payload = event.payload || {};
         if (payload.driverLatitude && payload.driverLongitude && this.driverMarker) {
-          this.driverMarker.setLatLng([payload.driverLatitude, payload.driverLongitude]);
+          this.driverMarker.setPosition({ lat: payload.driverLatitude, lng: payload.driverLongitude });
         }
       } else if (newStatus === 'COMPLETED') {
         this.activeDetailView = 'COMPLETED';
@@ -269,86 +275,28 @@ export class BookingsComponent implements OnInit, OnDestroy {
     } else {
       // Background update for non-selected booking
       const item = this.bookingsList.find(b => b.id === event.bookingId);
-      if (item) {
-        item.status = event.eventType;
+      if (item && newStatus !== 'DRIVER_LOCATION_UPDATED' && (event.payload?.status || statuses[event.eventType])) {
+        item.status = newStatus;
         this.applyTabFilter();
       }
     }
   }
 
-  initLeafletMap(): void {
-    if (!isPlatformBrowser(this.platformId)) return;
-    const L = (window as any).L;
-    if (!L) return;
+  private maps = inject(GoogleMapService);
 
+  async initOrUpdateMap(): Promise<void> {
+    if (!isPlatformBrowser(this.platformId)) return;
     const el = document.getElementById('trackingMapContainer');
     if (!el) return;
-
-    if (this.map) {
-      this.map.remove();
-      this.map = null;
+    try {
+      const view = await this.maps.trackingMap(el, this.selectedBooking, this.liveTracking);
+      if (view && el.isConnected) {
+        this.map = view.map;
+        this.driverMarker = view.driver;
+      }
+    } catch {
+      el.textContent = 'Google Maps unavailable';
     }
-
-    const pLat = this.selectedBooking?.pickupLatitude || 12.9226;
-    const pLng = this.selectedBooking?.pickupLongitude || 80.1275;
-    const dLat = this.selectedBooking?.dropLatitude || 13.6288;
-    const dLng = this.selectedBooking?.dropLongitude || 79.4192;
-
-    this.map = L.map(el, {
-      zoomControl: false,
-      attributionControl: false
-    }).setView([(pLat + dLat) / 2, (pLng + dLng) / 2], 12);
-
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19
-    }).addTo(this.map);
-
-    // Custom Marker Icons
-    const carIcon = L.divIcon({
-      className: 'driver-car-icon',
-      html: `<div style="background:#f59e0b;color:#000;width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:18px;border:3px solid #fff;box-shadow:0 4px 12px rgba(245,158,11,0.5);">🚖</div>`,
-      iconSize: [36, 36],
-      iconAnchor: [18, 18]
-    });
-
-    const pickupIcon = L.divIcon({
-      className: 'pickup-dot-icon',
-      html: `<div style="background:#22c55e;width:24px;height:24px;border-radius:50%;border:3px solid #fff;box-shadow:0 3px 8px rgba(34,197,94,0.5);"></div>`,
-      iconSize: [24, 24],
-      iconAnchor: [12, 12]
-    });
-
-    const destIcon = L.divIcon({
-      className: 'dest-dot-icon',
-      html: `<div style="background:#ef4444;width:24px;height:24px;border-radius:50%;border:3px solid #fff;box-shadow:0 3px 8px rgba(239,68,68,0.5);"></div>`,
-      iconSize: [24, 24],
-      iconAnchor: [12, 12]
-    });
-
-    const drvLat = this.liveTracking?.driverLatitude || pLat + 0.005;
-    const drvLng = this.liveTracking?.driverLongitude || pLng + 0.005;
-
-    this.pickupMarker = L.marker([pLat, pLng], { icon: pickupIcon }).addTo(this.map);
-    this.dropMarker = L.marker([dLat, dLng], { icon: destIcon }).addTo(this.map);
-    this.driverMarker = L.marker([drvLat, drvLng], { icon: carIcon }).addTo(this.map);
-
-    // Route Polyline
-    this.routePolyline = L.polyline([
-      [drvLat, drvLng],
-      [pLat, pLng],
-      [dLat, dLng]
-    ], {
-      color: '#3b82f6',
-      weight: 5,
-      opacity: 0.85,
-      dashArray: '6, 8'
-    }).addTo(this.map);
-
-    this.map.fitBounds([
-      [pLat, pLng],
-      [dLat, dLng],
-      [drvLat, drvLng]
-    ], { padding: [40, 40] });
   }
 
   // Driver Tipping Flow
@@ -820,7 +768,7 @@ export class BookingsComponent implements OnInit, OnDestroy {
       this.wsService.unsubscribeFromBooking(this.selectedBooking.id);
     }
     if (this.map) {
-      this.map.remove();
+      this.driverMarker?.setMap(null);
       this.map = null;
     }
   }

@@ -1,3 +1,4 @@
+import { BookingAlertsService } from '../../core/services/booking-alerts.service';
 import { Component, OnInit, inject, PLATFORM_ID, OnDestroy, ChangeDetectorRef } from '@angular/core';
 import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -9,7 +10,6 @@ import { CustomerService } from '../../core/services/customer.service';
 import { GoogleMapService, AutoCompletePlace } from '../../core/services/google-map.service';
 import { AuthService } from '../../core/services/auth.service';
 
-declare var L: any;
 declare var google: any;
 
 export interface LocationItem {
@@ -28,6 +28,7 @@ export interface LocationItem {
 })
 export class HomeComponent implements OnInit, OnDestroy {
   private googleMapService = inject(GoogleMapService);
+  alerts = inject(BookingAlertsService);
   private authService = inject(AuthService);
   isDetectingGPS: boolean = false;
   isSearchingPlaces: boolean = false;
@@ -44,10 +45,8 @@ export class HomeComponent implements OnInit, OnDestroy {
   locationStep: 'search' | 'adjust_map' | 'confirm_details' = 'search';
   searchQuery: string = '';
 
-  map: any = null;
   googleMap: any = null;
   marker: any = null;
-  leafletMarker: any = null;
   currentLat: number = 12.9226;
   currentLng: number = 80.1275;
 
@@ -321,7 +320,7 @@ export class HomeComponent implements OnInit, OnDestroy {
     this.addLocationToRecent(item);
 
     this.locationStep = 'adjust_map';
-    setTimeout(() => this.initLeafletMap(), 150);
+    setTimeout(() => this.initMap(), 150);
   }
 
   useCurrentGPSLocation(): void {
@@ -366,7 +365,7 @@ export class HomeComponent implements OnInit, OnDestroy {
       }
 
       this.locationStep = 'adjust_map';
-      setTimeout(() => this.initLeafletMap(), 200);
+      setTimeout(() => this.initMap(), 200);
     }).catch((err) => {
       console.warn('GPS location detection failed:', err);
       this.isDetectingGPS = false;
@@ -374,14 +373,11 @@ export class HomeComponent implements OnInit, OnDestroy {
         this.selectLocationSuggestion(this.recentLocations[0]);
       } else {
         this.locationStep = 'adjust_map';
-        setTimeout(() => this.initLeafletMap(), 200);
+        setTimeout(() => this.initMap(), 200);
       }
     });
   }
 
-  initLeafletMap(): void {
-    this.initMap();
-  }
 
   initMap(): void {
     if (!isPlatformBrowser(this.platformId)) return;
@@ -392,20 +388,15 @@ export class HomeComponent implements OnInit, OnDestroy {
     const win = window as any;
     if (win.google && win.google.maps) {
       this.initGoogleMap(el);
-    } else if (this.googleApiKey) {
-      this.googleMapService.loadGoogleMaps(this.googleApiKey)
-        .then(() => this.initGoogleMap(el))
-        .catch(() => this.initLeafletMapFallback(el));
     } else {
-      this.initLeafletMapFallback(el);
+      this.googleMapService.loadGoogleMaps(this.googleApiKey || undefined)
+        .then(() => this.initGoogleMap(el))
+        .catch(() => el.textContent = 'Google Maps unavailable');
     }
   }
 
   private initGoogleMap(el: HTMLElement): void {
-    if (this.map) {
-      try { this.map.remove(); } catch (_) {}
-      this.map = null;
-    }
+
 
     const latLng = new google.maps.LatLng(this.currentLat, this.currentLng);
     this.googleMap = new google.maps.Map(el, {
@@ -454,69 +445,6 @@ export class HomeComponent implements OnInit, OnDestroy {
     }, 250);
   }
 
-  private initLeafletMapFallback(el: HTMLElement): void {
-    if (!document.getElementById('leaflet-css')) {
-      const link = document.createElement('link');
-      link.id = 'leaflet-css';
-      link.rel = 'stylesheet';
-      link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
-      document.head.appendChild(link);
-    }
-
-    if (typeof L === 'undefined') {
-      if (!document.getElementById('leaflet-js')) {
-        const script = document.createElement('script');
-        script.id = 'leaflet-js';
-        script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
-        script.onload = () => this.buildLeafletMap(el);
-        document.body.appendChild(script);
-      }
-    } else {
-      this.buildLeafletMap(el);
-    }
-  }
-
-  private buildLeafletMap(el: HTMLElement): void {
-    if (this.map) {
-      try { this.map.remove(); } catch (_) {}
-      this.map = null;
-    }
-
-    this.map = L.map('homeMapContainer', {
-      center: [this.currentLat, this.currentLng],
-      zoom: 16,
-      zoomControl: true
-    });
-
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19
-    }).addTo(this.map);
-
-    const marker = L.marker([this.currentLat, this.currentLng], { draggable: true }).addTo(this.map);
-    this.leafletMarker = marker;
-
-    // ONLY update on marker dragend or click - NOT on zoom or map move
-    marker.on('dragend', async () => {
-      const pos = marker.getLatLng();
-      this.currentLat = pos.lat;
-      this.currentLng = pos.lng;
-      await this.updateAddressFromMarker(this.currentLat, this.currentLng);
-    });
-
-    this.map.on('click', async (e: any) => {
-      this.currentLat = e.latlng.lat;
-      this.currentLng = e.latlng.lng;
-      marker.setLatLng(e.latlng);
-      await this.updateAddressFromMarker(this.currentLat, this.currentLng);
-    });
-
-    setTimeout(() => {
-      if (this.map && typeof this.map.invalidateSize === 'function') {
-        this.map.invalidateSize();
-      }
-    }, 250);
-  }
-
   async updateAddressFromMarker(lat: number, lng: number): Promise<void> {
     const place = await this.googleMapService.getPlaceDetails(lat, lng, this.googleApiKey);
     this.workSiteDetails.address = place.address;
@@ -543,11 +471,6 @@ export class HomeComponent implements OnInit, OnDestroy {
       this.googleMap.panTo(latLng);
       this.googleMap.setZoom(17);
       this.marker.setPosition(latLng);
-    } else if (this.map) {
-      this.map.setView([this.currentLat, this.currentLng], 16);
-      if (this.leafletMarker) {
-        this.leafletMarker.setLatLng([this.currentLat, this.currentLng]);
-      }
     }
   }
 
@@ -591,7 +514,7 @@ export class HomeComponent implements OnInit, OnDestroy {
 
   selectMachinery(id: string): void {
     this.bookingService.setSelectedMachinery(id);
-    this.router.navigate(['/booking'], { queryParams: { category: 'EQUIPMENT', machineryId: id } });
+    this.router.navigate(['/construction-booking'], { queryParams: { machineryId: id } });
   }
 
   selectRide(id: string): void {
@@ -600,14 +523,15 @@ export class HomeComponent implements OnInit, OnDestroy {
   }
 
   openCategory(cat: string): void {
+    if (cat === 'EQUIPMENT') {
+      this.router.navigate(['/construction-booking']);
+      return;
+    }
     this.router.navigate(['/booking'], { queryParams: { category: cat } });
   }
 
   ngOnDestroy(): void {
-    if (this.map) {
-      this.map.remove();
-      this.map = null;
-    }
+
   }
 
   loadBookingSettingsAndMapKey(): void {
@@ -634,7 +558,13 @@ export class HomeComponent implements OnInit, OnDestroy {
     let lng = place.lng;
 
     if (!lat || !lng) {
-      const coords = await this.googleMapService.geoCode(place.address, this.googleApiKey);
+      const coords = await this.googleMapService.geoCode(place.address, this.googleApiKey).catch(() => null);
+      if (!coords) {
+        this.searchQuery = place.address;
+        this.locationStep = 'adjust_map';
+        setTimeout(() => this.initMap());
+        return;
+      }
       lat = coords.lat;
       lng = coords.lng;
     }
@@ -662,7 +592,7 @@ export class HomeComponent implements OnInit, OnDestroy {
     }
 
     this.locationStep = 'adjust_map';
-    setTimeout(() => this.initLeafletMap(), 150);
+    setTimeout(() => this.initMap(), 150);
   }
 
 }

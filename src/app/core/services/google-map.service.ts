@@ -19,39 +19,28 @@ export class GoogleMapService {
 
   googleMaps: any = null;
   private _places = new BehaviorSubject<AutoCompletePlace[]>([]);
-  private isScriptLoading = false;
+  private loading?: Promise<any>;
+  readonly defaultKey = 'AIzaSyB2dovGx2YDfHA8AKmPsOSp4UAx158pEDs';
 
   get places() {
     return this._places.asObservable();
   }
 
-  loadGoogleMaps(apikey: string): Promise<any> {
+  loadGoogleMaps(apikey = this.defaultKey): Promise<any> {
     const win = (typeof window !== 'undefined' ? window : {}) as any;
     if (win.google && win.google.maps) {
       this.googleMaps = win.google.maps;
       return Promise.resolve(win.google.maps);
     }
 
-    if (this.isScriptLoading) {
-      return new Promise((resolve) => {
-        const interval = setInterval(() => {
-          if (win.google && win.google.maps) {
-            clearInterval(interval);
-            this.googleMaps = win.google.maps;
-            resolve(win.google.maps);
-          }
-        }, 150);
-      });
-    }
-
-    this.isScriptLoading = true;
-    return new Promise((resolve, reject) => {
+    if (this.loading) return this.loading;
+    this.loading = new Promise((resolve, reject) => {
       const script = document.createElement('script');
       script.src = 'https://maps.googleapis.com/maps/api/js?key=' + apikey + '&libraries=places';
       script.async = true;
       script.defer = true;
       script.onload = () => {
-        this.isScriptLoading = false;
+        this.loading = undefined;
         if (win.google && win.google.maps) {
           this.googleMaps = win.google.maps;
           resolve(win.google.maps);
@@ -60,11 +49,46 @@ export class GoogleMapService {
         }
       };
       script.onerror = (e) => {
-        this.isScriptLoading = false;
+        this.loading = undefined;
         reject(e);
       };
       document.body.appendChild(script);
     });
+    return this.loading;
+  }
+
+  async trackingMap(el: HTMLElement, booking: any, live: any) {
+    const maps = await this.loadGoogleMaps();
+    if (!el.isConnected) return;
+    const pickup = { lat: booking?.pickupLatitude ?? live?.pickupLatitude, lng: booking?.pickupLongitude ?? live?.pickupLongitude };
+    if (pickup.lat == null || pickup.lng == null) return;
+    const map = new maps.Map(el, { center: pickup, zoom: 15, disableDefaultUI: true, gestureHandling: 'greedy' });
+    const bounds = new maps.LatLngBounds();
+    const points: any[] = [];
+    const add = (lat: number, lng: number, label: string) => {
+      if (lat == null || lng == null) return;
+      const position = { lat, lng };
+      points.push(position);
+      bounds.extend(position);
+      new maps.Marker({ map, position, label });
+    };
+    add(pickup.lat, pickup.lng, 'P');
+    add(booking?.stopLatitude ?? live?.stopLatitude, booking?.stopLongitude ?? live?.stopLongitude, 'S');
+    add(booking?.dropLatitude ?? live?.dropLatitude, booking?.dropLongitude ?? live?.dropLongitude, 'D');
+    if (points.length > 1) {
+      const route = new maps.DirectionsRenderer({ map, suppressMarkers: true, preserveViewport: true });
+      new maps.DirectionsService().route({
+        origin: pickup, destination: points[points.length - 1], travelMode: maps.TravelMode.DRIVING,
+        waypoints: points.slice(1, -1).map(location => ({ location }))
+      }, (res: any, status: string) => { if (status === 'OK') route.setDirections(res); });
+    }
+    const driver = new maps.Marker({ map, label: '🚗', title: 'Driver' });
+    if (live?.driverLatitude && live?.driverLongitude) {
+      driver.setPosition({ lat: live.driverLatitude, lng: live.driverLongitude });
+      bounds.extend(driver.getPosition());
+    }
+    if (points.length > 1 || driver.getPosition()) map.fitBounds(bounds, 42);
+    return { map, driver };
   }
 
   async getPlaces(query: string, apikey?: string): Promise<AutoCompletePlace[]> {
@@ -105,6 +129,17 @@ export class GoogleMapService {
       console.warn('Google places search error:', e);
     }
 
+    if (!results.length && this.googleMaps?.Geocoder) {
+      try {
+        const response = await new this.googleMaps.Geocoder().geocode({
+          address: query, componentRestrictions: { country: 'IN' }
+        });
+        results = response.results.map((item: any) => ({
+          title: item.formatted_address.split(',')[0], address: item.formatted_address,
+          lat: item.geometry.location.lat(), lng: item.geometry.location.lng()
+        }));
+      } catch { /* Let the existing fallback handle unavailable Google services. */ }
+    }
     // 2. High-accuracy fallback: OpenStreetMap Nominatim search for Indian places
     if (results.length === 0) {
       try {
@@ -135,7 +170,7 @@ export class GoogleMapService {
 
   async geoCode(address: string, googleMaps?: any): Promise<{ lat: number; lng: number }> {
     try {
-      const maps = googleMaps || this.googleMaps || (typeof google !== 'undefined' ? google.maps : null);
+      const maps = (typeof googleMaps === 'string' ? await this.loadGoogleMaps(googleMaps) : googleMaps) || this.googleMaps || (typeof google !== 'undefined' ? google.maps : null);
       if (maps && maps.Geocoder) {
         const result = await new Promise<{ lat: number; lng: number } | null>((resolve) => {
           const geocoder = new maps.Geocoder();
@@ -170,7 +205,7 @@ export class GoogleMapService {
       }
     } catch (_) {}
 
-    return { lat: 12.9226, lng: 80.1275 };
+    throw new Error('Address could not be located');
   }
 
   async ensureCordovaReady(): Promise<void> {

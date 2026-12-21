@@ -1,4 +1,47 @@
+@if (booking && $any(booking).requestedTip && $any(booking).tipApproved == null && ['ASSIGNED','ACCEPTED','DRIVER_ON_THE_WAY','ARRIVED'].includes(booking.status)) {
+  <div role="region" aria-label="Optional driver tip" style="position:fixed;top:90px;inset-inline:0;margin:auto;width:min(90%,400px);padding:16px;background:white;color:#152133;box-shadow:0 4px 24px #0003;border-radius:14px;z-index:40000">
+    Your driver requested an optional ₹{{ $any(booking).requestedTip }} tip. Add it to your fare?
+    <div style="display:flex;gap:12px;margin-top:10px">
+      <button style="padding:12px;flex:1" [disabled]="answering" (click)="answerTip(false)">Decline</button>
+      <button style="padding:12px;flex:1;background:#ffcd13" [disabled]="answering" (click)="answerTip(true)">Add tip</button>
+    </div>
+  </div>
+}
 <div class="track-page-container">
+
+  <!-- ======================================================== -->
+  <!-- STATE 0: NO ACTIVE BOOKINGS TO TRACK                     -->
+  <!-- ======================================================== -->
+  <div *ngIf="radarState === 'NO_ACTIVE'" style="min-height: 100vh; background: #fff;">
+    <header style="display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; background: #fff; border-bottom: 1px solid #f1f5f9;">
+      <button (click)="goHome()" style="border: none; background: transparent; font-size: 20px; color: #0f172a; cursor: pointer;">←</button>
+      <h2 style="margin: 0; font-size: 16px; font-weight: 700; color: #0f172a;">Tracking</h2>
+      <span style="width: 24px;"></span>
+    </header>
+
+    <div style="padding: 48px 24px 100px; text-align: center; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 70vh; background: #fff;">
+      <div style="width: 112px; height: 112px; border-radius: 50%; background: #fff; box-shadow: 0 0 32px rgba(250, 204, 21, 0.35); display: flex; align-items: center; justify-content: center; margin-bottom: 28px;">
+        <div style="width: 52px; height: 52px; border-radius: 50%; border: 3px dashed #facc15; display: flex; align-items: center; justify-content: center; font-size: 22px; color: #eab308;">
+          📍
+        </div>
+      </div>
+
+      <h3 style="margin: 0 0 10px; font-size: 20px; font-weight: 800; color: #0f172a;">No Active Bookings to Track</h3>
+      <p style="margin: 0 0 36px; font-size: 13px; color: #64748b; line-height: 1.5; max-width: 280px;">
+        No active machinery right now. Tracking will appear here once a machine is sent to your site.
+      </p>
+
+      <div style="width: 100%; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 14px; padding: 14px 16px; display: flex; gap: 12px; align-items: flex-start; text-align: left;">
+        <span style="color: #eab308; font-size: 18px; line-height: 1;">ⓘ</span>
+        <div>
+          <strong style="display: block; font-size: 13px; color: #0f172a; margin-bottom: 3px;">Looking for a scheduled booking?</strong>
+          <span style="font-size: 12px; color: #64748b; line-height: 1.4;">
+            Future bookings will become active for live tracking 1 hour before shift start.
+          </span>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <!-- ======================================================== -->
   <!-- STATE 1: RADAR SEARCHING (Screenshot 3 left) -->
@@ -25,7 +68,7 @@
         <span class="orbiting-cab cab-3">🚕</span>
         <span class="orbiting-cab cab-4">🚗</span>
       </div>
-      <div class="radar-meta-badge">Radius: 15 km</div>
+      
     </div>
 
     <!-- Contacting Drivers Card -->
@@ -68,7 +111,7 @@
       <div class="radar-status-row">
         <span class="status-dot orange"></span>
         <span class="status-name">Try Again</span>
-        <span class="radar-meta-badge inline">Radius: 15 km</span>
+        
       </div>
     </div>
 
@@ -77,7 +120,7 @@
       <div class="alert-icon">⚠️</div>
       <div class="alert-content">
         <strong>NO DRIVERS AVAILABLE</strong>
-        <p>No nearby drivers found for your current request</p>
+        <p>No driver accepted this request. Admin has been notified. You can retry without adding a tip.</p>
       </div>
     </div>
 
@@ -99,7 +142,7 @@
       </div>
 
       <button class="try-again-yellow-btn" (click)="retrySearchWithTip()">
-        Try Again
+        {{selectedAddonTip ? 'Retry with ₹' + selectedAddonTip + ' tip' : 'Retry without tip'}}
       </button>
     </div>
   </div>
@@ -312,14 +355,14 @@
   <div *ngIf="radarState === 'SCHEDULED'" class="scheduled-ride-view animate-fade-in">
     <header class="page-top-bar">
       <button class="back-link-btn" (click)="goHome()">←</button>
-      <h1 class="page-title">Ride Scheduled</h1>
+      <h1 class="page-title">{{booking?.bookingType === 'HEAVY_EQUIPMENT' ? 'Work scheduled' : 'Ride scheduled'}}</h1>
     </header>
 
     <div class="scheduled-info-card">
       <div class="scheduled-badge-top">
         <span class="sched-icon">📅</span>
         <div class="sched-meta">
-          <strong>Pickup Scheduled</strong>
+          <strong>{{booking?.bookingType === 'HEAVY_EQUIPMENT' ? 'Work starts' : 'Pickup scheduled'}}</strong>
           <span>{{ booking?.scheduledPickupAt | date:'medium' }}</span>
         </div>
       </div>
@@ -341,7 +384,7 @@
           </div>
         </div>
 
-        <div class="route-item">
+        <div class="route-item" *ngIf="booking?.bookingType !== 'HEAVY_EQUIPMENT' && booking?.destinationAddressText">
           <span class="dot red-dot"></span>
           <div class="route-details">
             <span class="label">Destination</span>
@@ -352,15 +395,13 @@
 
       <div class="scheduled-notice-box">
         <span class="info-ico">ℹ️</span>
-        <p *ngIf="!isScheduledDateReached">Driver live tracking will automatically enable on your scheduled date. Driver details will be shared 10-15 minutes prior to pickup.</p>
-        <p *ngIf="isScheduledDateReached" style="color: #059669; font-weight: 700; margin: 0;">Pickup time reached! Live driver tracking is now enabled.</p>
+        <p *ngIf="!isScheduledDateReached">Driver search starts at the scheduled pickup time. Live tracking will appear once a driver accepts.</p>
+        <p *ngIf="isScheduledDateReached" style="color: #059669; font-weight: 700; margin: 0;">Waiting for driver search to start…</p>
       </div>
 
       <div class="scheduled-actions">
-        <button *ngIf="isScheduledDateReached" class="live-track-btn animate-pulse" (click)="radarState = 'SEARCHING'; startSearchTimeout()">
-          ⚡ View Live Driver Tracking
-        </button>
-        <button class="cancel-scheduled-btn" (click)="cancelScheduledRide()">✕ Cancel Scheduled Ride</button>
+
+        <button class="cancel-scheduled-btn" (click)="cancelScheduledRide()">✕ Cancel request</button>
         <button class="home-btn" (click)="goHome()">← Back to Home</button>
       </div>
     </div>
