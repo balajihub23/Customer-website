@@ -1,5 +1,5 @@
 import { forkJoin } from 'rxjs';
-import { Subscription } from 'rxjs';
+import { Subscription, auditTime } from 'rxjs';
 import { Component, OnInit, inject, PLATFORM_ID, OnDestroy, AfterViewInit, ChangeDetectorRef } from '@angular/core';
 import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -68,7 +68,7 @@ export class BookingFlowComponent implements OnInit, AfterViewInit, OnDestroy {
 
   // Dynamic Google Maps API Key from booking_settings (No hardcoded sample places)
   googleApiKey = this.googleMapService.defaultKey;
-  razorpayKey: string = 'rzp_test_mGa2SfsXusZ9u7';
+  razorpayKey = '';
   googlePlacesSuggestions: AutoCompletePlace[] = [];
   private driverStatusSub: Subscription | null = null;
   private driverSyncTimer: any = null;
@@ -242,7 +242,7 @@ export class BookingFlowComponent implements OnInit, AfterViewInit, OnDestroy {
     this.loadBookingSettingsAndMapKey();
     this.wsService.connect();
     this.wsService.subscribeToDriverStatus();
-    this.driverStatusSub = this.wsService.driverStatus$.subscribe(() => {
+    this.driverStatusSub = this.wsService.driverStatus$.pipe(auditTime(1500)).subscribe(() => {
       this.loadNearbyDrivers();
     });
     if (isPlatformBrowser(this.platformId)) {
@@ -259,6 +259,7 @@ export class BookingFlowComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.nearbyFetch?.unsubscribe();
     this.driverStatusSub?.unsubscribe();
     if (this.driverSyncTimer) clearInterval(this.driverSyncTimer);
     this.directionsRenderer?.setMap(null);
@@ -410,6 +411,9 @@ export class BookingFlowComponent implements OnInit, AfterViewInit, OnDestroy {
   // ==========================================
   catalog: any[] = [];
   private nearbyRequest = 0;
+  private nearbyFetch?: Subscription;
+  private nearbyKey = '';
+  private nearbyStarted = 0;
   get availableDrivers() {
     const v = this.selectedVehicle;
     return v ? this.bookingService.available(this.nearbyActiveDrivers, v.productId, v) : [];
@@ -420,9 +424,15 @@ export class BookingFlowComponent implements OnInit, AfterViewInit, OnDestroy {
     if (!qLat || !qLng) return;
 
     const radius = this.bookingSettings?.initialRadiusKm || this.bookingSettings?.maxRadiusKm;
+    if (document.hidden) return;
+    const key = [qLat, qLng, radius].join('/');
+    if (key === this.nearbyKey && (this.isFetchingNearbyDrivers || Date.now() - this.nearbyStarted < 3000)) return;
+    this.nearbyKey = key;
+    this.nearbyStarted = Date.now();
+    this.nearbyFetch?.unsubscribe();
     const request = ++this.nearbyRequest;
     this.isFetchingNearbyDrivers = true;
-    this.bookingService.searchNearbyDrivers(qLat, qLng, radius).subscribe({
+    this.nearbyFetch = this.bookingService.searchNearbyDrivers(qLat, qLng, radius).subscribe({
       next: (res) => {
         if (request !== this.nearbyRequest) return;
         this.isFetchingNearbyDrivers = false;
@@ -726,7 +736,7 @@ loadBookingSettingsAndMapKey(): void {
         }
       }
     });
-    this.loadRazorpayScript();
+
   }
 
   // Real-time Google Maps Places Autocomplete search (No hardcoded sample data)

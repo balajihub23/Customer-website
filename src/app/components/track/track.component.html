@@ -13,7 +13,7 @@
   <!-- STATE 0: NO ACTIVE BOOKINGS TO TRACK                     -->
   <!-- ======================================================== -->
   <div *ngIf="radarState === 'NO_ACTIVE'" style="min-height: 100vh; background: #fff;">
-    <header style="display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; background: #fff; border-bottom: 1px solid #f1f5f9;">
+    <header class="page-top-bar" style="justify-content: space-between">
       <button (click)="goHome()" style="border: none; background: transparent; font-size: 20px; color: #0f172a; cursor: pointer;">←</button>
       <h2 style="margin: 0; font-size: 16px; font-weight: 700; color: #0f172a;">Tracking</h2>
       <span style="width: 24px;"></span>
@@ -162,7 +162,7 @@
 
       <!-- Floating Ride Start OTP Badge (Screenshot 4 left) -->
       <div class="floating-otp-pill" *ngIf="showOtpBadge()">
-        <div class="otp-number">{{ booking?.otp || '2024' }}</div>
+        <div class="otp-number">{{ booking?.otp || '—' }}</div>
         <div class="otp-caption">Ride Start OTP</div>
       </div>
 
@@ -177,7 +177,7 @@
       <div class="arrived-icon">🔔</div>
       <div class="arrived-text">
         <strong>Driver has arrived!</strong>
-        <p>Please share OTP <strong>{{ booking?.otp || '2024' }}</strong> with driver to start the ride.</p>
+        <p>Please share OTP <strong>{{ booking?.otp || '—' }}</strong> with driver to start the ride.</p>
       </div>
       <button class="arrived-close" (click)="closeArrivedNotification()">✕</button>
     </div>
@@ -224,7 +224,7 @@
       <div class="estimated-fare-row">
         <div class="fare-info">
           <span class="fare-label">Estimated Fare</span>
-          <h3 class="fare-amount">₹{{ booking?.estimatedFare || 101 }}</h3>
+          <h3 class="fare-amount">₹{{ booking?.totalAmount || booking?.estimatedFare || 0 }}</h3>
           <p class="cash-subtext">
             {{ (booking?.paymentMethod === 'ONLINE' || selectedPaymentMode === 'ONLINE') ? (booking?.paymentStatus === 'PAID' ? '✓ Paid Online via UPI' : 'Pay Online via UPI / Card') : 'Make sure of having exact change' }}
           </p>
@@ -245,11 +245,11 @@
             <span style="font-size: 16px;">💳</span>
             <strong style="font-size: 14px; color: #92400E;">Driver Accepted!</strong>
           </div>
-          <p style="margin: 2px 0 0; font-size: 12px; color: #B45309;">Complete ₹{{ booking?.estimatedFare || booking?.totalAmount || 101 }} payment via UPI / Online</p>
+          <p style="margin: 2px 0 0; font-size: 12px; color: #B45309;">Complete ₹{{ booking?.finalFare || booking?.totalAmount || booking?.estimatedFare || 0 }} payment via UPI / Online</p>
         </div>
         <button (click)="payOnline()" [disabled]="isProcessingPayment"
           style="background: #FFC700; color: #000000; border: none; padding: 8px 16px; border-radius: 10px; font-weight: 700; font-size: 13px; cursor: pointer; white-space: nowrap; box-shadow: 0 2px 6px rgba(255, 199, 0, 0.35);">
-          {{ isProcessingPayment ? 'Connecting...' : ('Pay ₹' + (booking?.estimatedFare || booking?.totalAmount || 101)) }}
+          {{ isProcessingPayment ? 'Connecting...' : ('Pay ₹' + (booking?.finalFare || booking?.totalAmount || booking?.estimatedFare || 0)) }}
         </button>
       </div>
 
@@ -436,7 +436,7 @@
           <button class="tip-chip" [class.selected]="selectedDriverTip === 20" (click)="selectDriverTip(20)">₹20</button>
           <button class="tip-chip" [class.selected]="selectedDriverTip === 30" (click)="selectDriverTip(30)">₹30</button>
           <button class="tip-chip" [class.selected]="selectedDriverTip === 50" (click)="selectDriverTip(50)">₹50</button>
-          <button class="tip-chip" [class.selected]="selectedDriverTip === 0" (click)="selectDriverTip(0)">Custom</button>
+          <button class="tip-chip" [class.selected]="selectedDriverTip === 0" (click)="selectDriverTip(0)">No tip</button>
         </div>
       </div>
 
@@ -447,13 +447,13 @@
           <span class="taxes-label">Inclusive of all taxes</span>
         </div>
         <div class="total-big-fare">
-          ₹{{ (booking?.totalAmount || booking?.estimatedFare || 385) + selectedDriverTip }}
+          ₹{{ (booking?.totalAmount || booking?.estimatedFare || 0) + selectedDriverTip }}
         </div>
 
         <div class="fare-breakdown-details">
-          <div class="fare-line"><span>Base Fare</span> <span>₹{{ booking?.baseAmount || 120 }}</span></div>
-          <div class="fare-line"><span>Distance & Time</span> <span>₹{{ booking?.distanceAmount || 235 }}</span></div>
-          <div class="fare-line"><span>Taxes & Toll Fees</span> <span>₹{{ booking?.taxAmount || 30 }}</span></div>
+          <div class="fare-line"><span>Base Fare</span> <span>₹{{ booking?.baseAmount || 0 }}</span></div>
+          <div class="fare-line"><span>Distance & Time</span> <span>₹{{ (booking?.distanceAmount || 0) + (booking?.timeAmount || 0) }}</span></div>
+          <div class="fare-line"><span>Taxes & Toll Fees</span> <span>₹{{ booking?.taxAmount || 0 }}</span></div>
           <div *ngIf="selectedDriverTip > 0" class="fare-line tip-line"><span>Driver Tip added</span> <span>+₹{{ selectedDriverTip }}</span></div>
         </div>
       </div>
@@ -500,6 +500,11 @@
   <!-- STATE 8: TRIP COMPLETED & RATING (Figma Screen 5 - Step 5) -->
   <!-- ======================================================== -->
   <div *ngIf="radarState === 'RATING'" class="trip-rating-view animate-fade-in">
+    @if (booking?.customerRating) {
+      <h2>Thanks for your review</h2>
+      <p>{{ booking?.customerRating }} / 5 stars</p>
+      <button type="button" (click)="goBack()">Back</button>
+    } @else {
     <header class="page-top-bar">
       <h1 class="page-title">Trip Completed</h1>
     </header>
@@ -548,7 +553,7 @@
 
       <div class="paid-summary-pill">
         <span class="check-ico">●</span>
-        <span>Paid successfully <strong>₹{{ (booking?.totalAmount || 385) + selectedDriverTip }}</strong></span>
+        <span>Paid successfully <strong>₹{{ (booking?.totalAmount || 0) + selectedDriverTip }}</strong></span>
       </div>
 
       <div class="rating-action-links">
@@ -570,6 +575,7 @@
         Submit & Done
       </button>
     </div>
+    }
   </div>
 
   <!-- Global Bottom Navigation -->

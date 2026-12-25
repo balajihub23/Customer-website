@@ -28,6 +28,7 @@ export interface BookingLifecycleEvent {
   providedIn: 'root'
 })
 export class WebSocketService implements OnDestroy {
+  private readonly receivedIds = new Set<string>();
   private platformId = inject(PLATFORM_ID);
   private authService = inject(AuthService);
 
@@ -178,6 +179,11 @@ export class WebSocketService implements OnDestroy {
       }
 
       if (data && (data.eventType || data.bookingId || data.type)) {
+        if (data.eventId) {
+          if (this.receivedIds.has(data.eventId)) return;
+          this.receivedIds.add(data.eventId);
+          if (this.receivedIds.size > 128) this.receivedIds.delete(this.receivedIds.values().next().value!);
+        }
         const mappedEvent: BookingLifecycleEvent = {
           eventId: data.eventId,
           bookingId: data.bookingId || (data.payload && data.payload.bookingId),
@@ -198,7 +204,7 @@ export class WebSocketService implements OnDestroy {
       this.sendSubscribe(`/topic/booking/${this.watchedBookingId}`);
     }
     this.sendSubscribe('/topic/drivers/status');
-    this.sendSubscribe('/topic/auth-otp');
+
     if (this.sessionToken && this.currentUserId) {
       this.sendSubscribe(`/topic/user-events/${this.currentUserId}`);
     }

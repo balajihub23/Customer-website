@@ -52,22 +52,14 @@
     </div>
 
     <!-- WebSocket Test OTP Banner -->
-    <!-- <div *ngIf="showTestOtpBanner" class="test-otp-banner">
-      <div class="test-otp-header">
-        <span class="test-badge">⚡ Test Mode (WebSocket OTP)</span>
-      </div>
-      <div class="test-otp-body">
-        <span>Received Code: <strong>{{ testOtp }}</strong></span>
-        <button type="button" class="auto-fill-btn" (click)="handleIncomingOtp(testOtp)">Auto-Filled ✓</button>
-      </div>
-    </div> -->
+
 
     <h1 class="auth-heading">Verify OTP</h1>
     <p class="auth-sub">Enter the 6-digit code sent to<br><strong>+91 {{ phoneNumber }}</strong></p>
 
     <div class="otp-boxes">
       @for (digit of otpDigits; track $index) {
-      <input type="text" maxlength="1" class="otp-field" [class.filled]="otpDigits[$index] !== ''"
+      <input type="text" inputmode="numeric" [attr.autocomplete]="$index === 0 ? 'one-time-code' : 'off'" [attr.maxlength]="$index === 0 ? 6 : 1" class="otp-field" [class.filled]="otpDigits[$index] !== ''"
         [value]="otpDigits[$index]" (input)="onOtpInput($event, $index)" (keyup)="onOtpKeyDown($event, $index)"
         (paste)="onOtpPaste($event)" (keyup.enter)="submitOtp()" />
       }
@@ -78,6 +70,7 @@
       <button *ngIf="resendTimer === 0" class="resend-link" (click)="submitPhone()">Resend OTP</button>
     </div>
 
+    <div *ngIf="errorMessage" class="error-banner" role="alert">{{ errorMessage }}</div>
     <button class="submit-btn" [disabled]="!isOtpComplete || loading" (click)="submitOtp()">
       <span *ngIf="!loading">Verify & Continue ➔</span>
       <span *ngIf="loading" class="spinner"></span>

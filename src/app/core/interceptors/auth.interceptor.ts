@@ -35,14 +35,15 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
   const token = authService.getAccessToken();
   let headers = req.headers.set('X-Client-App-Key', environment.mobileAppKey || 'rentron-customer-mobile-app-secret-key-492BC');
 
-  if (token && !req.headers.has('Authorization')) {
+  const publicLogin = /\/api\/v1\/auth\/(login|send-otp|verify-otp)(?:[?#]|$)/.test(req.url);
+  if (token && !publicLogin && !req.headers.has('Authorization')) {
     headers = headers.set('Authorization', `Bearer ${token}`);
   }
 
   const cloned = req.clone({ headers });
   return next(cloned).pipe(
     catchError((error: HttpErrorResponse) => {
-      if (error.status === 401 && !req.url.includes('/api/v1/auth/login')) {
+      if (error.status === 401 && !publicLogin && token && token === authService.getAccessToken()) {
         console.warn('Unauthorized 401 (User not found or deleted). Clearing session and redirecting to splash screen.');
         authService.clearSession();
         router.navigate(['/splash']);

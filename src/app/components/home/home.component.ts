@@ -499,12 +499,16 @@ export class HomeComponent implements OnInit, OnDestroy {
     };
 
     if ((this.workSiteDetails as any).saveToSavedSites) {
+      if (this.savingAddress) return;
+      this.savingAddress = true;
       this.customerService.saveAddress(payload).subscribe({
         next: () => {
+          this.savingAddress = false;
           this.showLocationModal = false;
         },
-        error: () => {
-          this.showLocationModal = false;
+        error: err => {
+          this.savingAddress = false;
+          alert(err.status === 409 ? 'This address is already saved.' : 'Could not save this address. Please try again.');
         }
       });
     } else {
@@ -512,6 +516,7 @@ export class HomeComponent implements OnInit, OnDestroy {
     }
   }
 
+  savingAddress = false;
   selectMachinery(id: string): void {
     this.bookingService.setSelectedMachinery(id);
     this.router.navigate(['/construction-booking'], { queryParams: { machineryId: id } });

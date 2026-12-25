@@ -32,7 +32,7 @@ export class TrackComponent implements OnInit, AfterViewInit, OnDestroy {
 
   // Radar & Search States (Screenshot 3)
   radarState: 'NO_ACTIVE' | 'SEARCHING' | 'NO_DRIVERS' | 'CONFIRMED' | 'CANCELLED' | 'SCHEDULED' | 'PAY_FOR_RIDE' | 'PAYMENT_DONE' | 'RATING' = 'NO_ACTIVE';
-  selectedDriverTip: number = 20;
+  selectedDriverTip: number = 0;
   selectedPaymentMode: 'ONLINE' | 'CASH' = 'ONLINE';
   isProcessingPayment: boolean = false;
   complimentOptions: string[] = ['✨ Clean Vehicle', '🚗 Safe Driving', '⏱️ On Time', '😊 Polite & Friendly'];
@@ -66,6 +66,8 @@ export class TrackComponent implements OnInit, AfterViewInit, OnDestroy {
   private polylineRoute: any = null;
   private wsSubscription: Subscription | null = null;
   private recoveryInterval: any = null;
+
+  goBack(): void { this.router.navigate(['/bookings']); }
 
   ngOnInit(): void {
     this.wsService.connect();
@@ -112,22 +114,25 @@ export class TrackComponent implements OnInit, AfterViewInit, OnDestroy {
     });
   }
 
+  private loadGeneration = 0;
   loadActiveBookingTracking(id: number): void {
     this.hasActiveJob = true;
+    const generation = ++this.loadGeneration;
     this.wsService.subscribeToBooking(id);
 
     this.bookingService.getBookingById(id).subscribe({
       next: (res) => {
-        if (res && res.data) {
+        if (generation === this.loadGeneration && res && res.data) {
           this.booking = res.data;
           this.evaluateRadarState();
+          if (this.radarState === 'CONFIRMED') setTimeout(() => this.initOrUpdateMap(), 250);
         }
       }
     });
 
     this.bookingService.getLiveTracking(id).subscribe({
       next: (res) => {
-        if (res && res.data) {
+        if (generation === this.loadGeneration && res && res.data) {
           this.liveTracking = res.data;
           this.evaluateRadarState();
           if (this.radarState === 'CONFIRMED') {
@@ -150,7 +155,7 @@ export class TrackComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     if (status === 'COMPLETED') {
-      this.radarState = 'PAY_FOR_RIDE';
+      this.radarState = this.booking?.paymentStatus === 'PAID' ? 'RATING' : 'PAY_FOR_RIDE';
       if (this.searchTimeoutHandle) clearTimeout(this.searchTimeoutHandle);
       return;
     }
@@ -190,14 +195,20 @@ export class TrackComponent implements OnInit, AfterViewInit, OnDestroy {
     });
   }
 
+  private recovering = false;
   startRecoveryInterval(id: number): void {
     if (this.recoveryInterval) clearInterval(this.recoveryInterval);
     this.recoveryInterval = setInterval(() => {
+      if (this.recovering || document.hidden || id !== this.bookingId || ['CANCELLED','RATING','PAYMENT_DONE'].includes(this.radarState)) return;
+      this.recovering = true;
       this.bookingService.getLiveTracking(id).subscribe({
         next: (res) => {
+          this.recovering = false;
+          if (id !== this.bookingId) return;
           if (res && res.data) {
             this.liveTracking = res.data;
-            if (this.booking && res.data.status && res.data.status !== this.booking.status) {
+            if (this.booking && ((res.data.status && res.data.status !== this.booking.status) ||
+                (res.data.paymentStatus === 'PAID' && this.booking.paymentStatus !== 'PAID'))) {
               this.loadActiveBookingTracking(id);
               return;
             }
@@ -208,7 +219,8 @@ export class TrackComponent implements OnInit, AfterViewInit, OnDestroy {
               this.vehicleMarker.setPosition({ lat: this.liveTracking.driverLatitude, lng: this.liveTracking.driverLongitude });
             }
           }
-        }
+        },
+        error: () => this.recovering = false
       });
     }, 6000);
   }
@@ -233,13 +245,19 @@ export class TrackComponent implements OnInit, AfterViewInit, OnDestroy {
   handleWebSocketEvent(event: BookingLifecycleEvent): void {
     if (!event || event.bookingId !== this.bookingId) return;
 
+    if (event.eventType === 'STOP_COMPLETED') {
+      this.liveTracking = { ...this.liveTracking, driverHeadingMessage: 'Stop completed. Heading to drop-off.' } as LiveTrackingData;
+      return;
+    }
     if (event.eventType === 'TIP_REQUESTED') { this.refreshTip(); return; }
     if (event.eventType === 'SEARCHING_DRIVER' || event.eventType === 'NO_DRIVER_AVAILABLE') {
       if (this.booking) this.booking.status = event.eventType;
       this.evaluateRadarState();
     } else if (event.eventType === 'DRIVER_LOCATION_UPDATED') {
       const p = event.payload || {};
-      if (p.driverLatitude && p.driverLongitude && this.vehicleMarker) {
+      if (!Number.isFinite(p.driverLatitude) || !Number.isFinite(p.driverLongitude)) return;
+      this.liveTracking = { ...this.liveTracking, ...p };
+      if (this.vehicleMarker) {
         this.vehicleMarker.setPosition({ lat: p.driverLatitude, lng: p.driverLongitude });
       }
     } else if (event.eventType === 'DRIVER_ASSIGNED' || event.eventType === 'ASSIGNED' || event.eventType === 'ACCEPTED') {
@@ -271,7 +289,7 @@ export class TrackComponent implements OnInit, AfterViewInit, OnDestroy {
           this.booking.paymentMethod = event.payload.paymentMethod;
         }
       }
-      this.radarState = 'RATING';
+      if (this.booking?.status === 'COMPLETED' || event.payload?.status === 'COMPLETED') this.radarState = 'RATING';
     } else if (event.eventType === 'CANCELLED') {
       this.radarState = 'CANCELLED';
     }
@@ -312,17 +330,21 @@ export class TrackComponent implements OnInit, AfterViewInit, OnDestroy {
     }
   }
 
+  private mapHost?: HTMLElement;
   private maps = inject(GoogleMapService);
 
   async initOrUpdateMap(): Promise<void> {
     if (!isPlatformBrowser(this.platformId)) return;
     const el = document.getElementById('liveTrackingMap');
-    if (!el) return;
+    if (!el || this.mapHost === el) return;
+    this.mapHost = el;
     try {
       const view = await this.maps.trackingMap(el, this.booking, this.liveTracking);
       if (view && el.isConnected) {
         this.trackingMap = view.map;
         this.vehicleMarker = view.driver;
+        if (this.liveTracking?.driverLatitude != null && this.liveTracking?.driverLongitude != null)
+          view.driver.setPosition({lat:this.liveTracking.driverLatitude,lng:this.liveTracking.driverLongitude});
       }
     } catch {
       el.textContent = 'Google Maps unavailable';
@@ -407,9 +429,7 @@ export class TrackComponent implements OnInit, AfterViewInit, OnDestroy {
         next: () => {
           this.radarState = 'CANCELLED';
         },
-        error: () => {
-          this.radarState = 'CANCELLED';
-        }
+        error: () => alert('Cancellation failed. Check booking status and try again.')
       });
     } else {
       this.radarState = 'CANCELLED';
@@ -451,7 +471,7 @@ export class TrackComponent implements OnInit, AfterViewInit, OnDestroy {
     script.src = 'https://checkout.razorpay.com/v1/checkout.js';
     script.async = true;
     script.onload = () => callback();
-    script.onerror = (err) => console.error('Failed to load Razorpay script', err);
+    script.onerror = () => { this.isProcessingPayment = false; alert('Could not load checkout.'); };
     document.head.appendChild(script);
   }
 
@@ -463,76 +483,52 @@ export class TrackComponent implements OnInit, AfterViewInit, OnDestroy {
     const paymentMode = mode || this.selectedPaymentMode;
     const isCompleted = this.radarState === 'PAY_FOR_RIDE';
     const tip = isCompleted ? this.selectedDriverTip : 0;
-    const finalAmount = (this.booking?.finalFare || this.booking?.totalAmount || this.booking?.estimatedFare || 243) + tip;
+    const finalAmount = (this.booking?.finalFare || this.booking?.totalAmount || this.booking?.estimatedFare || 0) + tip;
 
     if (paymentMode === 'CASH') {
       alert('Please pay exact cash of ₹' + finalAmount + ' directly to driver. Driver will confirm receipt on their device.');
-      this.radarState = 'RATING';
       return;
     }
 
-    // Online Razorpay Payment
+    const bookingId = this.bookingId;
+    if (!bookingId || this.isProcessingPayment) return;
     this.isProcessingPayment = true;
-    this.bookingService.getBookingSettings().subscribe({
-      next: (settingsRes) => {
-        const keyId = settingsRes?.data?.keyId || 'rzp_test_mGa2SfsXusZ9u7';
+    const failed = (message: string) => {
+      this.isProcessingPayment = false;
+      alert(message);
+    };
+    this.bookingService.createRazorpayOrder(bookingId, tip).subscribe({
+      next: res => {
+        const order = res.data;
+        if (!res.success || !order?.orderId || !order.keyId) return failed('Checkout is unavailable.');
         this.loadRazorpayScript(() => {
-          this.isProcessingPayment = false;
-          const options: any = {
-            key: keyId,
-            amount: Math.round(finalAmount * 100),
-            currency: 'INR',
-            name: 'Rentron',
-            description: 'Payment for Ride #' + (this.booking?.bookingNumber || this.bookingId),
-            prefill: {
-              name: 'Customer',
-              contact: '9876543210',
-              email: 'customer@rentron.com'
-            },
-            theme: { color: '#FFC107' },
+          const checkout = new (window as any).Razorpay({
+            key: order.keyId, order_id: order.orderId, amount: order.amount, currency: order.currency,
+            name: 'Rentron', description: 'Booking ' + order.bookingNumber,
+            modal: { ondismiss: () => { this.isProcessingPayment = false; } },
             handler: (response: any) => {
-              if (response.razorpay_payment_id) {
-                this.bookingService.verifyPaymentSignature({
-                  bookingId: this.bookingId!,
-                  razorpayOrderId: response.razorpay_order_id || ('order_' + Date.now()),
-                  razorpayPaymentId: response.razorpay_payment_id,
-                  razorpaySignature: response.razorpay_signature || 'mock_sig'
-                }).subscribe({
-                  next: () => {
-                    if (this.booking) {
-                      this.booking.paymentStatus = 'PAID';
-                    }
-                    if (this.radarState === 'PAY_FOR_RIDE') {
-                      this.radarState = 'PAYMENT_DONE';
-                      setTimeout(() => {
-                        this.radarState = 'RATING';
-                      }, 1200);
-                    } else {
-                      alert('Payment of ₹' + finalAmount + ' completed successfully via UPI / Razorpay!');
-                    }
-                  },
-                  error: () => {
-                    if (this.booking) {
-                      this.booking.paymentStatus = 'PAID';
-                    }
-                    if (this.radarState === 'PAY_FOR_RIDE') {
-                      this.radarState = 'RATING';
-                    } else {
-                      alert('Payment confirmed!');
-                    }
-                  }
-                });
-              }
+              if (response.razorpay_order_id !== order.orderId || !response.razorpay_payment_id || !response.razorpay_signature)
+                return failed('Incomplete payment response. Check payment status before retrying.');
+              this.bookingService.verifyPaymentSignature({
+                bookingId, razorpayOrderId: order.orderId, razorpayPaymentId: response.razorpay_payment_id,
+                razorpaySignature: response.razorpay_signature
+              }).subscribe({
+                next: result => {
+                  this.isProcessingPayment = false;
+                  if (!result.success) return failed('Verification pending. Check payment status.');
+                  if (this.bookingId !== bookingId) return;
+                  if (this.booking) this.booking.paymentStatus = 'PAID';
+                  if (isCompleted) this.radarState = 'PAYMENT_DONE';
+                  else alert('Payment verified.');
+                },
+                error: () => failed('Unable to verify payment. Check payment status before retrying.')
+              });
             }
-          };
-          const rzp = new (window as any).Razorpay(options);
-          rzp.open();
+          });
+          checkout.open();
         });
       },
-      error: () => {
-        this.isProcessingPayment = false;
-        alert('Could not initialize payment gateway. Please pay cash to driver.');
-      }
+      error: err => failed(err.error?.message || 'Checkout is unavailable.')
     });
   }
 
@@ -540,20 +536,24 @@ export class TrackComponent implements OnInit, AfterViewInit, OnDestroy {
     this.radarState = 'RATING';
   }
 
+  submittingReview = false;
   submitRatingAndComplete(): void {
+    if (this.submittingReview) return;
     if (!this.bookingId) {
       this.router.navigate(['/home']);
       return;
     }
 
     const note = (this.driverRatingNote || '') + (this.selectedCompliments.length > 0 ? (' [' + this.selectedCompliments.join(', ') + ']') : '');
+    this.submittingReview = true;
     this.bookingService.rateDriver(this.bookingId, this.driverRatingScore, note).subscribe({
       next: () => {
         alert('Thank you for rating driver ' + this.driverName + '!');
         this.router.navigate(['/bookings'], { queryParams: { tab: 'Completed', activeId: this.bookingId } });
       },
-      error: () => {
-        this.router.navigate(['/bookings'], { queryParams: { tab: 'Completed', activeId: this.bookingId } });
+      error: err => {
+        this.submittingReview = false;
+        alert(err.status === 409 ? 'This trip cannot be rated again.' : 'Review was not saved. Please try again.');
       }
     });
   }
@@ -564,9 +564,7 @@ export class TrackComponent implements OnInit, AfterViewInit, OnDestroy {
         next: () => {
           this.radarState = 'CANCELLED';
         },
-        error: () => {
-          this.radarState = 'CANCELLED';
-        }
+        error: () => alert('Cancellation failed. Check booking status and try again.')
       });
     }
   }

@@ -37,7 +37,7 @@ export class AuthService {
         const user = res?.user || res?.data?.user;
         const refreshToken = res?.refreshToken || res?.data?.refreshToken;
 
-        if (token) {
+        if (token && user?.id) {
           this.setSession(token, refreshToken, user);
         }
       })
@@ -48,13 +48,16 @@ export class AuthService {
     return this.loginWithPhoneOtp(phone, otp);
   }
 
-  registerCustomerProfile(profileData: any): Observable<any> {
-    if (!isPlatformBrowser(this.platformId) || !this.getAccessToken()) {
-      return of({ success: true, message: 'Profile updated', data: profileData });
-    }
-    return this.http.post<any>(`${this.baseUrl}/api/v1/customers/register`, profileData).pipe(
-      catchError(() => of({ success: true, message: 'Profile saved locally' }))
-    );
+  registerCustomerProfile({fullName, email}: {fullName: string; email: string}): Observable<any> {
+    return this.http.post<any>(`${this.baseUrl}/api/v1/customers/register`, {fullName, email});
+  }
+
+  hasProfileName(name?: string): boolean {
+    return !!name?.trim() && !/^(?:User|Customer|Driver)(?:\s*\(\d+\))?$/i.test(name.trim());
+  }
+
+  needsRegistration(user: any): boolean {
+    return !this.hasProfileName(user?.fullName) || !user?.email?.trim();
   }
 
   setSession(accessToken: string, refreshToken?: string, user?: any): void {

@@ -35,13 +35,12 @@ export class AppComponent implements OnInit {
   ngOnInit(): void {
     const token = this.auth.getToken();
     const user = this.auth.getUser();
-    if (token && user?.id) this.alerts.session(user.id);
-    else if (token) {
-      // Older profile saves omitted the authenticated user ID.
+    if (token) {
       this.customer.getProfile().subscribe({
         next: res => {
           if (res.data?.id && token === this.auth.getToken()) {
-            this.auth.setSession(token, undefined, { ...user, id: res.data.id });
+            if (user?.id === res.data.id) this.alerts.session(user.id);
+            else this.auth.setSession(token, undefined, { id: res.data.id, fullName: res.data.fullName, email: res.data.email, phone: res.data.phone });
           }
         },
         error: () => {}

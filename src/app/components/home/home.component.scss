@@ -1,5 +1,8 @@
 .home-container {
-  min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
   background: var(--bg-color, #FAFAFA);
   padding-bottom: calc(80px + env(safe-area-inset-bottom, 16px));
   box-sizing: border-box;
@@ -975,4 +978,13 @@
 .enable-alerts {
   display: block; margin: 10px auto; padding: 10px 16px; border-radius: 24px;
   border: 1px solid #f1c14b; background: #fff8db; color: #492c02; font-weight: 650;
+}
+
+.home-container > app-customer-header {
+  display: block;
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  background: var(--surface);
+  padding-top: env(safe-area-inset-top, 0px);
 }

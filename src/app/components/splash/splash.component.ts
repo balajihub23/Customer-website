@@ -1,3 +1,4 @@
+import { AuthService } from '../../core/services/auth.service';
 import { Component, OnInit, inject, PLATFORM_ID, ChangeDetectorRef } from '@angular/core';
 import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { Router } from '@angular/router';
@@ -10,6 +11,7 @@ import { Router } from '@angular/router';
   styleUrl: './splash.component.scss'
 })
 export class SplashComponent implements OnInit {
+  private auth = inject(AuthService);
   private platformId = inject(PLATFORM_ID);
   private cdr = inject(ChangeDetectorRef);
   
@@ -50,7 +52,7 @@ export class SplashComponent implements OnInit {
       // Direct to welcome or home if already logged in
       const token = localStorage.getItem('customer_access_token') || localStorage.getItem('accessToken');
       if (token) {
-        this.router.navigate(['/home']);
+        this.router.navigate([this.auth.needsRegistration(this.auth.getUser()) ? '/auth' : '/home']);
         return;
       }
       this.currentMode = 'welcome';

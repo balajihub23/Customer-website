@@ -1,3 +1,4 @@
+import { switchMap, EMPTY } from 'rxjs';
 import { Injectable, inject, PLATFORM_ID } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
@@ -154,12 +155,17 @@ export interface Booking {
   estimatedFare?: number;
   otp?: string;
   cancellationReason?: string;
+  cancellationCharge?: number;
+  refundDue?: number;
+  customerRating?: number;
   fareBreakdownSnapshot?: string;
   createdAt?: string;
   updatedAt?: string;
 }
 
 export interface LiveTrackingData {
+  paymentStatus?: string;
+  stopReached?: boolean;
   bookingId: number;
   bookingNumber: string;
   status: string;
@@ -402,11 +408,12 @@ export class BookingService {
    * POST /api/v1/bookings/{id}/cancel?reason=...
    */
   cancelBooking(id: number | string, reason?: string): Observable<ApiResponse<Booking>> {
-    let url = `${this.baseUrl}/api/v1/bookings/${id}/cancel`;
-    if (reason) {
-      url += `?reason=${encodeURIComponent(reason)}`;
-    }
-    return this.http.post<ApiResponse<Booking>>(url, null);
+    const url = this.baseUrl + '/api/v1/bookings/' + id;
+    return this.http.get<ApiResponse<number>>(url + '/cancellation-quote').pipe(switchMap(response => {
+      const fee = response.data ?? 0;
+      if (fee > 0 && !window.confirm('Cancellation fee ₹' + fee + '. This reduces any refund due. Cancel booking?')) return EMPTY;
+      return this.http.post<ApiResponse<Booking>>(url + '/cancel', null, { params: { reason: reason || 'Cancelled by customer', acceptedFee: fee } });
+    }));
   }
 
   /**
@@ -433,14 +440,14 @@ export class BookingService {
     return this.http.get<ApiResponse<any>>(`${this.baseUrl}/api/v1/settings/booking`);
   }
 
-  createRazorpayOrder(bookingId: number | string): Observable<ApiResponse<{
+  createRazorpayOrder(bookingId: number | string, tip = 0): Observable<ApiResponse<{
     orderId: string;
     amount: number;
     currency: string;
     keyId: string;
     bookingNumber: string;
   }>> {
-    return this.http.post<ApiResponse<any>>(`${this.baseUrl}/api/v1/payments/create-order`, { bookingId });
+    return this.http.post<ApiResponse<any>>(`${this.baseUrl}/api/v1/payments/create-order`, { bookingId, tip });
   }
 
   /**

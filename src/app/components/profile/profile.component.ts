@@ -350,14 +350,12 @@ export class CustomerProfileComponent implements OnInit {
   }
 
   setSiteAsDefault(site: SavedSiteAddress): void {
-    const previousDefaults = this.savedSites.filter(s => s.id !== site.id && s.isDefault);
-    this.savedSites.forEach(s => s.isDefault = (s.id === site.id));
-    this.activeAddressMenuId = null;
-
-    previousDefaults.forEach(prev => {
-      this.customerService.saveAddress({ ...prev, isDefault: false }).subscribe();
+    if (this.savingAddress) return;
+    this.savingAddress = true;
+    this.customerService.saveAddress({ id: site.id, isDefault: true }).subscribe({
+        next: () => { this.savingAddress = false; this.loadSavedAddresses(); },
+        error: () => { this.savingAddress = false; alert('Could not change default address'); }
     });
-    this.customerService.saveAddress({ ...site, isDefault: true }).subscribe();
   }
 
   promptRemoveSite(site: SavedSiteAddress): void {
@@ -399,6 +397,7 @@ export class CustomerProfileComponent implements OnInit {
     this.showAddAddressForm = true;
   }
 
+  savingAddress = false;
   saveSiteAddress(): void {
     if (!this.siteForm.nickname.trim() || !this.siteForm.fullAddress.trim()) return;
 
@@ -419,16 +418,19 @@ export class CustomerProfileComponent implements OnInit {
       isDefault: this.siteForm.isDefault
     };
 
-    this.customerService.saveAddress(payload).subscribe({
-      next: () => {
+    if (this.savingAddress) return;
+      this.savingAddress = true;
+      this.customerService.saveAddress(payload).subscribe({
+        next: () => {
+          this.savingAddress = false;
         this.loadSavedAddresses();
         this.showAddAddressForm = false;
       },
-      error: () => {
-        this.loadSavedAddresses();
-        this.showAddAddressForm = false;
-      }
-    });
+        error: err => {
+          this.savingAddress = false;
+          alert(err.status === 409 ? 'This address is already saved.' : 'Could not save this address. Please try again.');
+        }
+      });
   }
 
   // Support Methods

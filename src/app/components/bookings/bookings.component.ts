@@ -730,6 +730,7 @@ export class BookingsComponent implements OnInit, OnDestroy {
 
     this.bookingService.cancelBooking(this.selectedBooking.id, this.cancelReason).subscribe({
       next: (res) => {
+        if (this.selectedBooking && res.data) Object.assign(this.selectedBooking, res.data);
         this.isCancelling = false;
         this.showCancelModal = false;
         if (this.selectedBooking) {
@@ -741,12 +742,9 @@ export class BookingsComponent implements OnInit, OnDestroy {
       },
       error: (err) => {
         this.isCancelling = false;
-        this.showCancelModal = false;
-        if (this.selectedBooking) {
-          this.selectedBooking.status = 'CANCELLED';
-        }
-        this.activeDetailView = 'CANCELLED';
-      }
+        alert(err.error?.message || 'Cancellation failed. Check booking status and try again.');
+      },
+      complete: () => this.isCancelling = false
     });
   }
 

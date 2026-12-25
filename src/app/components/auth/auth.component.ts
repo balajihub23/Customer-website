@@ -4,10 +4,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
 import { AuthService } from '../../core/services/auth.service';
-import { CustomerService } from '../../core/services/customer.service';
-import { WebSocketService } from '../../core/services/websocket.service';
 import { OnInit, OnDestroy } from '@angular/core';
-import { Subscription } from 'rxjs';
 
 @Component({
   selector: 'app-auth',
@@ -17,12 +14,9 @@ import { Subscription } from 'rxjs';
   styleUrl: './auth.component.scss'
 })
 export class AuthComponent implements OnInit, OnDestroy {
-  private webSocketService = inject(WebSocketService);
-  private otpSubscription: Subscription | null = null;
   testOtp: string = '';
   showTestOtpBanner: boolean = false;
   private authService = inject(AuthService);
-  private customerService = inject(CustomerService);
   private router = inject(Router);
 
   // Step: 'phone' | 'otp' | 'profile' | 'success'
@@ -49,24 +43,12 @@ export class AuthComponent implements OnInit, OnDestroy {
 
   cities = ['Chennai', 'Coimbatore', 'Madurai', 'Salem', 'Trichy', 'Bengaluru', 'Hyderabad'];
   ngOnInit(): void {
-    this.webSocketService.connect();
-    this.otpSubscription = this.webSocketService.authOtp$.subscribe(event => {
-      if (event && event.otp) {
-        const cleanInput = this.phoneNumber.replace(/[^0-9]/g, '');
-        const eventClean = (event.cleanPhone || event.phone || '').replace(/[^0-9]/g, '');
-        if (!cleanInput || !eventClean || cleanInput.endsWith(eventClean) || eventClean.endsWith(cleanInput)) {
-          this.handleIncomingOtp(event.otp);
-        }
-      }
-    });
+    const user = this.authService.getUser();
+    if (this.authService.getToken() && user?.id && this.authService.needsRegistration(user)) this.openRegistration(user);
   }
 
   ngOnDestroy(): void {
     this.clearTimer();
-    if (this.otpSubscription) {
-      this.otpSubscription.unsubscribe();
-      this.otpSubscription = null;
-    }
   }
 
   handleIncomingOtp(otp: string): void {
@@ -105,6 +87,7 @@ export class AuthComponent implements OnInit, OnDestroy {
   }
 
   submitPhone(): void {
+    if (this.loading) return;
     if (this.phoneNumber.length !== 10) {
       this.errorMessage = 'Please enter a valid 10-digit mobile number.';
       return;
@@ -112,6 +95,7 @@ export class AuthComponent implements OnInit, OnDestroy {
     this.loading = true;
     this.errorMessage = '';
 
+    this.otpDigits.fill('');
     this.authService.sendOtp(this.phoneNumber).subscribe({
       next: (res: any) => {
         this.loading = false;
@@ -120,10 +104,14 @@ export class AuthComponent implements OnInit, OnDestroy {
         if (res?.data?.testOtp) {
           this.handleIncomingOtp(res.data.testOtp);
         }
+        this.cdr.markForCheck();
       },
       error: (err) => {
         this.loading = false;
-        this.errorMessage = err?.error?.message || 'Failed to send SMS OTP. Please check your mobile number and try again.';
+        this.errorMessage = err.status === 503
+          ? 'We couldn’t send a code. Please try again later or contact support.'
+          : err?.error?.message || 'Unable to send a code. Please check your mobile number and try again.';
+        this.cdr.markForCheck();
       }
     });
   }
@@ -155,6 +143,7 @@ export class AuthComponent implements OnInit, OnDestroy {
     
     // Handle paste or auto-fill of multiple digits
     if (clean.length > 1) {
+      input.value = clean[0];
       const digits = clean.slice(0, 6).split('');
       digits.forEach((d, i) => {
         if (i < 6) this.otpDigits[i] = d;
@@ -210,34 +199,15 @@ export class AuthComponent implements OnInit, OnDestroy {
     this.authService.loginWithOtp(this.phoneNumber, otpCode).subscribe({
       next: (res: any) => {
         this.loading = false;
-        const token = res?.accessToken || res?.data?.accessToken || res?.token || 'mock-jwt-token';
-        localStorage.setItem('customer_access_token', token);
-
-        // Check backend profile data or isNewUser flag to distinguish registered vs new user
-        const isNewUser = res?.data?.isNewUser || res?.isNewUser;
-        const msg = (res?.message || '').toLowerCase();
-
-        if (isNewUser || msg.includes('incomplete') || msg.includes('registration')) {
-          this.step = 'profile';
+        const data = res?.data || res;
+        if (!data?.accessToken || !data.user?.id) {
+          this.errorMessage = 'Unable to sign in. Please try again.';
+        } else if (data.isNewUser || this.authService.needsRegistration(data.user)) {
+          this.openRegistration(data.user);
         } else {
-          // Verify customer profile via getProfile
-          this.customerService.getProfile().subscribe({
-            next: (profileRes: any) => {
-              const pData = profileRes?.data || profileRes;
-              if (pData && pData.fullName && pData.fullName !== 'User') {
-                // Already registered user -> Go directly to Home!
-                this.router.navigate(['/home']);
-              } else {
-                // New user needing profile creation
-                this.step = 'profile';
-              }
-            },
-            error: () => {
-              // Direct to home if token is valid
-              this.router.navigate(['/home']);
-            }
-          });
+          this.router.navigate(['/home']);
         }
+        this.cdr.markForCheck();
       },
       error: (err) => {
         this.loading = false;
@@ -247,7 +217,17 @@ export class AuthComponent implements OnInit, OnDestroy {
     });
   }
 
+  private openRegistration(user: any): void {
+    this.clearTimer();
+    this.profileData.fullName = this.authService.hasProfileName(user.fullName) ? user.fullName : '';
+    this.profileData.email = user.email || '';
+    this.step = 'profile';
+  }
+
   submitProfile(): void {
+    if (this.loading) return;
+    this.errorMessage = '';
+    this.profileData.fullName = this.profileData.fullName.trim();
     this.profileData.email = (this.profileData.email || '').trim();
     if (this.profileData.email && !validEmail(this.profileData.email)) {
       this.errorMessage = 'Enter a valid email address, such as name@example.com.';
@@ -269,15 +249,22 @@ export class AuthComponent implements OnInit, OnDestroy {
     };
 
     this.authService.registerCustomerProfile(payload).subscribe({
-      next: () => {
+      next: (res: any) => {
         this.loading = false;
-        localStorage.setItem('customer_user_info', JSON.stringify({ ...this.authService.getUser(), ...payload }));
-        this.step = 'success';
+        if (res?.success && res.data?.fullName && res.data.email) {
+          localStorage.setItem('customer_user_info', JSON.stringify({
+            ...this.authService.getUser(), ...payload, fullName: res.data.fullName, email: res.data.email
+          }));
+          this.step = 'success';
+        } else {
+          this.errorMessage = 'Could not save your profile. Please try again.';
+        }
+        this.cdr.markForCheck();
       },
-      error: () => {
+      error: (err) => {
         this.loading = false;
-        localStorage.setItem('customer_user_info', JSON.stringify({ ...this.authService.getUser(), ...payload }));
-        this.step = 'success';
+        this.errorMessage = err.status === 409 ? 'This email is already in use.' : 'Could not save your profile. Please try again.';
+        this.cdr.markForCheck();
       }
     });
   }
@@ -288,6 +275,10 @@ export class AuthComponent implements OnInit, OnDestroy {
 
   goBack(): void {
     if (this.step === 'otp') this.step = 'phone';
-    else if (this.step === 'profile') this.step = 'otp';
+    else if (this.step === 'profile') {
+      this.authService.clearSession();
+      this.step = 'phone';
+      this.errorMessage = '';
+    }
   }
 }

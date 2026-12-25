@@ -1,5 +1,10 @@
 .track-page-container {
-  min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
+  overflow-y: auto;
+  box-sizing: border-box;
+
+  > div { flex: none; }
   background-color: var(--bg-primary, #f8fafc);
   color: var(--text-primary, #0f172a);
   padding-bottom: calc(76px + env(safe-area-inset-bottom, 16px));
@@ -9,7 +14,7 @@
   overflow-x: hidden;
 
   .page-top-bar {
-    padding: 14px 18px;
+    padding: calc(14px + env(safe-area-inset-top, 0px)) 18px 14px;
     background: var(--surface, #ffffff);
     border-bottom: 1px solid var(--border-color, #e2e8f0);
     display: flex;

@@ -463,12 +463,10 @@
 
     <div class="refund-info-box">
       <h4>Refund & Fee Policy</h4>
-      <p *ngIf="selectedBooking.paymentMethod === 'Cash'">
-        ✓ No cancellation fee applied. Nothing is due.
-      </p>
-      <p *ngIf="selectedBooking.paymentMethod === 'Online'">
-        ✓ If charged, the refund has been credited back to your original source account according to banking guidelines.
-      </p>
+      <p>Cancellation charge ₹{{ selectedBooking.cancellationCharge || 0 }}</p>
+      @if (selectedBooking.refundDue) {
+        <p>Refund ₹{{ selectedBooking.refundDue }} · {{ selectedBooking.paymentStatus }}</p>
+      }
     </div>
 
     <div class="detail-bottom-actions">
