@@ -778,3 +778,42 @@ html, body {
 .detail-bottom-actions {
   padding-bottom: calc(14px + env(safe-area-inset-bottom, 16px));
 }
+
+// Single-choice menus share the same viewport limits across customer screens.
+select:not([multiple]):not([size]) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  box-sizing: border-box;
+
+  @supports (appearance: base-select) and selector(::picker(select)) {
+    &, &::picker(select) { appearance: base-select; }
+    align-items: center;
+    &::picker-icon { color: inherit; font-size: .75em; }
+    &::picker(select) {
+      box-sizing: border-box;
+      inline-size: max(anchor-size(width), 76px);
+      max-inline-size: calc(100vw - 16px);
+      max-block-size: min(260px, 40dvh);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      margin-block: 4px;
+      padding: 4px;
+      background: var(--card-bg, white);
+      color: var(--text-color, #1c1c1e);
+      border: 1px solid var(--border-color, #e9ecef);
+      border-radius: 12px;
+      box-shadow: 0 4px 14px #0002;
+    }
+    option {
+      min-height: 44px;
+      padding: 8px;
+      border-radius: 8px;
+      font: inherit;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      &:checked { background: #fff4cd; color: #714900; font-weight: 600; }
+      &:focus-visible { outline: 2px solid #ffc107; outline-offset: -2px; }
+      &::checkmark { display: none; }
+    }
+  }
+}

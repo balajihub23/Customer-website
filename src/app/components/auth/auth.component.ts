@@ -3,7 +3,9 @@ import { Component, inject, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
+import { Subscription } from 'rxjs';
 import { AuthService } from '../../core/services/auth.service';
+import { WebSocketService } from '../../core/services/websocket.service';
 import { OnInit, OnDestroy } from '@angular/core';
 
 @Component({
@@ -16,7 +18,9 @@ import { OnInit, OnDestroy } from '@angular/core';
 export class AuthComponent implements OnInit, OnDestroy {
   testOtp: string = '';
   showTestOtpBanner: boolean = false;
+  private otpSubscription: Subscription | null = null;
   private authService = inject(AuthService);
+  private wsService = inject(WebSocketService);
   private router = inject(Router);
 
   // Step: 'phone' | 'otp' | 'profile' | 'success'
@@ -41,14 +45,37 @@ export class AuthComponent implements OnInit, OnDestroy {
     referralCode: ''
   };
 
+  cityOpen = false;
+  cityQuery = '';
+
+  get filteredCities(): string[] {
+    const query = this.cityQuery.trim().toLowerCase();
+    return this.cities.filter(city => city.toLowerCase().includes(query));
+  }
+
   cities = ['Chennai', 'Coimbatore', 'Madurai', 'Salem', 'Trichy', 'Bengaluru', 'Hyderabad'];
   ngOnInit(): void {
     const user = this.authService.getUser();
     if (this.authService.getToken() && user?.id && this.authService.needsRegistration(user)) this.openRegistration(user);
+
+    this.wsService.connect();
+    this.otpSubscription = this.wsService.authOtp$.subscribe((event: any) => {
+      if (event && event.otp) {
+        const cleanInput = this.phoneNumber.replace(/[^0-9]/g, '');
+        const eventClean = (event.cleanPhone || event.phone || '').replace(/[^0-9]/g, '');
+        if (!cleanInput || !eventClean || cleanInput.endsWith(eventClean) || eventClean.endsWith(cleanInput)) {
+          this.handleIncomingOtp(event.otp);
+        }
+      }
+    });
   }
 
   ngOnDestroy(): void {
     this.clearTimer();
+    if (this.otpSubscription) {
+      this.otpSubscription.unsubscribe();
+      this.otpSubscription = null;
+    }
   }
 
   handleIncomingOtp(otp: string): void {
@@ -59,6 +86,7 @@ export class AuthComponent implements OnInit, OnDestroy {
     digits.forEach((d: string, i: number) => {
       if (i < 6) this.otpDigits[i] = d;
     });
+    this.cdr.detectChanges();
   }
 
   languages = ['English (India)', 'Tamil (தமிழ்)', 'Hindi (हिंदी)', 'Telugu (తెలుగు)', 'Kannada (ಕನ್ನಡ)'];
@@ -224,17 +252,22 @@ export class AuthComponent implements OnInit, OnDestroy {
     this.step = 'profile';
   }
 
+  emailError = '';
+
+  validateProfileEmail(value: string): void {
+    this.emailError = !value.trim() ? 'Email address is required.'
+      : validEmail(value) ? '' : 'Enter a valid email address, such as name@example.com.';
+  }
+
   submitProfile(): void {
     if (this.loading) return;
     this.errorMessage = '';
     this.profileData.fullName = this.profileData.fullName.trim();
     this.profileData.email = (this.profileData.email || '').trim();
-    if (this.profileData.email && !validEmail(this.profileData.email)) {
-      this.errorMessage = 'Enter a valid email address, such as name@example.com.';
-      return;
-    }
-    if (!this.profileData.fullName || !this.profileData.email) {
-      this.errorMessage = 'Please fill out Full Name and Email Address';
+    this.validateProfileEmail(this.profileData.email);
+    if (this.emailError) return;
+    if (!this.profileData.fullName) {
+      this.errorMessage = 'Please enter your full name.';
       return;
     }
 
@@ -263,7 +296,8 @@ export class AuthComponent implements OnInit, OnDestroy {
       },
       error: (err) => {
         this.loading = false;
-        this.errorMessage = err.status === 409 ? 'This email is already in use.' : 'Could not save your profile. Please try again.';
+        if (err.status === 409) this.emailError = 'This email is already in use.';
+        else this.errorMessage = 'Could not save your profile. Please try again.';
         this.cdr.markForCheck();
       }
     });
