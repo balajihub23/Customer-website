@@ -4012,11 +4012,12 @@
   .upper-map { min-height: 72px !important; flex: 1 1 auto !important; }
   .vehicles-bottom-drawer {
     display: flex; flex-direction: column; min-height: 0; flex: 0 1 auto;
-    padding-bottom: calc(82px + env(safe-area-inset-bottom)) !important;
+    padding-bottom: calc(74px + env(safe-area-inset-bottom)) !important;
     .vehicles-selection-list { min-height: 0; max-height: 34dvh !important; }
     .vehicle-option-card { flex-shrink: 0; }
     .vehicle-title-box { flex: 1; min-width: 0; }
     .card-right-section { margin-left: auto; white-space: nowrap; }
+    .payment-mode-selector-bar { margin-bottom: 0 !important; flex: none; }
     .daily-actions {
       position: fixed; bottom: 0; left: 0; right: 0; max-width: 480px;
       margin: auto; background: var(--surface, white); box-sizing: border-box;
@@ -4026,10 +4027,26 @@
     }
   }
 }
-.schedule-picker-sheet .wheel-picker-columns {
-  display: grid !important; grid-template-columns: 1fr 52px 52px 58px;
-  height: auto !important; padding: 10px 4px !important; gap: 4px !important;
-  .wheel-select { width: 100% !important; min-width: 0; padding: 10px 0 !important; font-size: 14px !important; }
+.schedule-picker-sheet {
+  max-height: 90dvh !important;
+  overflow-y: auto;
+  .wheel-picker-columns {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    height: auto !important;
+    padding: 10px !important;
+    gap: 8px !important;
+    margin: 8px 0 16px !important;
+
+    .wheel-select {
+      width: 100% !important;
+      min-width: 0;
+      min-height: 44px;
+      padding: 8px 10px !important;
+      font-variant-numeric: tabular-nums;
+      &:first-child { grid-column: 1 / -1; }
+    }
+  }
 }
 .schedule-link { background: var(--surface, white); color: inherit; padding: 12px; border: 1px solid #ccd4de; border-radius: 12px; }
 .rentals-package-view { padding-bottom: 190px; }
@@ -4053,3 +4070,7 @@
   color: var(--text-secondary, #526174); font-size: 13px;
 }
 .destination-input { min-width: 0; }
+
+.nearby-drivers { flex: none; padding: 0 14px; font-size: 13px; max-height: 110px; overflow: auto;
+  summary { padding: 8px 0; line-height: 20px; cursor: pointer; }
+}

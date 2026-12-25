@@ -188,7 +188,7 @@
 
       <!-- Sticky Bottom Action Bar with Payment Mode immediately above Booking button -->
       <div class="sticky-bottom-action-bar">
-        <details *ngIf="availableDrivers.length" style="padding:8px 12px;font-size:13px;max-height:110px;overflow:auto">
+        <details *ngIf="availableDrivers.length" class="nearby-drivers">
   <summary>{{ availableDrivers.length }} nearby now</summary>
   <div *ngFor="let d of availableDrivers">{{ d.fullName?.split(' ')[0] || 'Driver' }} · {{ d.distanceKm | number:'1.1-1' }} km away</div>
 </details>
@@ -338,7 +338,7 @@
     </div>
 
         <!-- Payment Mode Bar -->
-        <details *ngIf="availableDrivers.length" style="padding:8px 12px;font-size:13px;max-height:110px;overflow:auto">
+        <details *ngIf="availableDrivers.length" class="nearby-drivers">
   <summary>{{ availableDrivers.length }} nearby now</summary>
   <div *ngFor="let d of availableDrivers">{{ d.fullName?.split(' ')[0] || 'Driver' }} · {{ d.distanceKm | number:'1.1-1' }} km away</div>
 </details>
@@ -529,7 +529,7 @@
     </div>
     </div>
         }
-<details *ngIf="availableDrivers.length" style="padding:8px 12px;font-size:13px;max-height:110px;overflow:auto">
+<details *ngIf="availableDrivers.length" class="nearby-drivers">
   <summary>{{ availableDrivers.length }} nearby now</summary>
   <div *ngFor="let d of availableDrivers">{{ d.fullName?.split(' ')[0] || 'Driver' }} · {{ d.distanceKm | number:'1.1-1' }} km away</div>
 </details>
@@ -626,32 +626,32 @@
 
       <strong>Pickup</strong>
       <div class="wheel-picker-columns">
-        <select [(ngModel)]="selectedLeaveDayIndex" class="wheel-select">
+        <select [(ngModel)]="selectedLeaveDayIndex" class="wheel-select" aria-label="Pickup date">
           <option *ngFor="let d of wheelDays; let i = index" [ngValue]="i">{{ d.label }}</option>
         </select>
-        <select [(ngModel)]="selectedLeaveHour" class="wheel-select">
+        <select [(ngModel)]="selectedLeaveHour" class="wheel-select" aria-label="Pickup hour">
           <option *ngFor="let h of wheelHours" [value]="h">{{ h }}</option>
         </select>
-        <select [(ngModel)]="selectedLeaveMinute" class="wheel-select">
+        <select [(ngModel)]="selectedLeaveMinute" class="wheel-select" aria-label="Pickup minute">
           <option *ngFor="let m of wheelMinutes" [value]="m">{{ m }}</option>
         </select>
-        <select [(ngModel)]="selectedLeavePeriod" class="wheel-select">
+        <select [(ngModel)]="selectedLeavePeriod" class="wheel-select" aria-label="Pickup AM or PM">
           <option *ngFor="let p of wheelPeriods" [value]="p">{{ p }}</option>
         </select>
     </div>
       <ng-container *ngIf="roundTrip">
         <strong>Return</strong>
       <div class="wheel-picker-columns">
-        <select [(ngModel)]="selectedReturnDayIndex" class="wheel-select">
+        <select [(ngModel)]="selectedReturnDayIndex" class="wheel-select" aria-label="Return date">
           <option *ngFor="let d of wheelDays; let i = index" [ngValue]="i">{{ d.label }}</option>
         </select>
-        <select [(ngModel)]="selectedReturnHour" class="wheel-select">
+        <select [(ngModel)]="selectedReturnHour" class="wheel-select" aria-label="Return hour">
           <option *ngFor="let h of wheelHours" [value]="h">{{ h }}</option>
         </select>
-        <select [(ngModel)]="selectedReturnMinute" class="wheel-select">
+        <select [(ngModel)]="selectedReturnMinute" class="wheel-select" aria-label="Return minute">
           <option *ngFor="let m of wheelMinutes" [value]="m">{{ m }}</option>
         </select>
-        <select [(ngModel)]="selectedReturnPeriod" class="wheel-select">
+        <select [(ngModel)]="selectedReturnPeriod" class="wheel-select" aria-label="Return AM or PM">
           <option *ngFor="let p of wheelPeriods" [value]="p">{{ p }}</option>
         </select>
     </div>
