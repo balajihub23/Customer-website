@@ -17,6 +17,7 @@ export type ConstructionStep =
   | 'JOB_DETAILS';
 
 export interface EquipmentVariant {
+  imageUrl?:string;
   vehicleModelId?:number;
   vehicleSubModelId?:number;
   id: string;
@@ -223,7 +224,7 @@ export class ConstructionBookingComponent implements OnInit {
     this.bookingService.getMachineryCatalog().subscribe({
       next: res => {
         this.loadingMachines = false;
-        this.machineryList = res.data || [];
+        this.machineryList = (res.data || []).map(m=>({...m,image:this.bookingService.imageSource(m.image)}));
         const target = this.route.snapshot.queryParamMap.get('machineryId');
         if (target) this.machineryList = [...this.machineryList].sort((a,b)=>Number(b.id===target)-Number(a.id===target));
         this.cdr.detectChanges();

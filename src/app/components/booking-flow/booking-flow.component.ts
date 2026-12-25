@@ -28,7 +28,7 @@ export interface DynamicVehicleCard {
   name: string;
   category: 'Hatchback' | 'Sedan' | 'SUV' | 'Auto' | 'Bike' | 'Equipment' | string;
   tag: string;
-  seats: number;
+  seats: number | string;
   fare: number;
   eta: string;
   icon: string;
@@ -1195,7 +1195,7 @@ loadBookingSettingsAndMapKey(): void {
       sortedProducts.forEach(p => {
         const spec = figmaVehicleSpecs[p.code] || {
           name: p.name,
-          fare: 200,
+          fare: 0,
           eta: '3 min away',
           icon: '🚗',
           seats: 4,
@@ -1211,12 +1211,13 @@ loadBookingSettingsAndMapKey(): void {
           code: p.code,
           name: variant.name || spec.name,
           category: p.category || 'SEDAN',
-          tag: spec.tag,
-          seats: variant.seatCount || spec.seats,
+          tag: variant.description || spec.tag,
+          seats: p.category === 'CARGO' ? 'Payload' :
+            variant.description?.match(/^(\d+-\d+) seats$/)?.[1] || variant.seatCount || spec.seats,
           fare: spec.fare,
           eta: 'Checking availability',
           icon: spec.icon,
-          imageUrl: p.imageUrl,
+          imageUrl: variant.imageUrl || this.bookingService.imageSource(p.imageUrl),
           fleet: ['Verified fleet'],
           baseFareForPackage: spec.fare,
           extraKmRate: 15.0,

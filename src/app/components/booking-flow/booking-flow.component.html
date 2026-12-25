@@ -170,12 +170,12 @@
           [class.selected]="selectedVehicle?.id === v.id"
           (click)="selectVehicle(v)">
           <div class="car-card-icon-col">
-            <span class="car-emoji">{{ v.icon }}</span>
+            <span class="car-emoji">@if(v.imageUrl){<img [src]="v.imageUrl" (error)="v.imageUrl = ''" width="36" height="36" style="object-fit:contain" alt="">} @else { {{v.icon}} }</span>
     </div>
           <div class="car-card-info-col">
             <div class="car-title-row">
               <h4>{{ v.name }}</h4>
-              <span class="seats-badge">👥 {{ v.seats }}</span>
+              <span class="seats-badge">{{ v.category === 'CARGO' ? 'Payload-based' : '👥 ' + v.seats }}</span>
     </div>
             <p class="car-tagline">{{ v.tag }}</p>
     </div>
@@ -321,12 +321,12 @@
             [class.selected]="selectedVehicle?.id === v.id"
             (click)="selectVehicle(v)">
             <div class="car-card-icon-col">
-              <span class="car-emoji">{{ v.icon }}</span>
+              <span class="car-emoji">@if(v.imageUrl){<img [src]="v.imageUrl" (error)="v.imageUrl = ''" width="36" height="36" style="object-fit:contain" alt="">} @else { {{v.icon}} }</span>
     </div>
             <div class="car-card-info-col">
               <div class="car-title-row">
                 <h4>{{ v.name }}</h4>
-                <span class="seats-badge">👥 {{ v.seats }}</span>
+                <span class="seats-badge">{{ v.category === 'CARGO' ? 'Payload-based' : '👥 ' + v.seats }}</span>
     </div>
               <p class="car-tagline">{{ v.tag }}</p>
     </div>
@@ -512,10 +512,10 @@
     </div>
 
           <div class="card-content-row">
-            <div class="vehicle-emoji-box">{{ v.icon }}</div>
+            <div class="vehicle-emoji-box">@if(v.imageUrl){<img [src]="v.imageUrl" (error)="v.imageUrl = ''" width="36" height="36" style="object-fit:contain" alt="">} @else { {{v.icon}} }</div>
             <div class="vehicle-title-box">
               <div class="name-info-row">
-                <h3>{{ v.name }} <span *ngIf="v.seats" class="seat-badge">👥 {{ v.seats }}</span></h3>
+                <h3>{{ v.name }} <span *ngIf="v.seats" class="seat-badge">{{ v.category === 'CARGO' ? 'Payload-based' : '👥 ' + v.seats }}</span></h3>
     </div>
               <p class="eta-line">{{ v.eta }}</p>
               <p *ngIf="v.code === 'PROD_SUV'" class="suv-subtext">Spacious SUVs</p>

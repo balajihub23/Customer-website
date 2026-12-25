@@ -265,12 +265,25 @@ export class BookingService {
     return this.http.get<{data: any[]}>(this.baseUrl + '/api/v1/vehicle-masters/catalog');
   }
 
+  imageSource(raw?:string):string {
+    if (!raw) return '';
+    let url = raw.trim();
+    if (url.startsWith('[')) {
+      try { url = JSON.parse(url)[0] || ''; } catch { return ''; }
+    }
+    if (url.startsWith('data:image/')) return url;
+    url = url.split(',')[0];
+    if (url.startsWith('/uploads/')) return environment.serverApi + url;
+    return /^https?:/.test(url) ? url : '';
+  }
+
   variants(types: any[], productId: number): any[] {
     return types.flatMap(t => (t.models || []).filter((m:any) =>
       m.eligibleProductIds?.includes(productId) || m.productId === productId
     ).flatMap((m:any) => (m.subModels?.length ? m.subModels : [null]).map((s:any) => ({
       id: 'model-' + m.id + '-' + (s?.id || 0), vehicleModelId: m.id, vehicleSubModelId: s?.id,
       name: s ? m.name + ' · ' + s.name : m.name, seatCount: m.seatCount,
+      imageUrl: this.imageSource(s?.iconUrl) || this.imageSource(m.iconUrl) || this.imageSource(t.iconUrl),
       description: s?.description || m.description
     }))));
   }

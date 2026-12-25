@@ -1,3 +1,4 @@
+import { validEmail } from '../../core/email-validation';
 import { Component, OnInit, inject, PLATFORM_ID, ViewChild, ElementRef, ChangeDetectorRef } from '@angular/core';
 import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -432,6 +433,7 @@ export class CustomerProfileComponent implements OnInit {
 
   // Support Methods
   openRaiseTicketForm(): void {
+    this.ticketFile = undefined;
     this.newTicketForm = {
       category: 'Booking Issue',
       priority: 'MEDIUM',
@@ -442,9 +444,12 @@ export class CustomerProfileComponent implements OnInit {
     this.supportViewMode = 'RAISE_TICKET';
   }
 
+  ticketFile?: File;
+  sendingTicket = false;
   onTicketFileSelected(event: any): void {
     const file = event.target.files?.[0];
     if (file) {
+      this.ticketFile = file;
       this.newTicketForm.attachmentName = file.name;
     }
   }
@@ -452,18 +457,23 @@ export class CustomerProfileComponent implements OnInit {
   submitTicket(): void {
     if (!this.newTicketForm.subject.trim() || !this.newTicketForm.description.trim()) return;
 
+    if(this.sendingTicket) return;
+    this.sendingTicket = true;
     this.supportService.createTicket(
       this.newTicketForm.category,
       this.newTicketForm.subject,
       this.newTicketForm.description,
       this.newTicketForm.priority,
-      '',
-      this.newTicketForm.attachmentName
+      this.ticketFile
     ).subscribe({
-      next: (res: any) => {
+      next: res => {
+        this.sendingTicket = false;
+        if (!res.success) { alert('Ticket submission failed. Please retry.'); return; }
+        this.ticketFile = undefined;
         this.supportViewMode = 'CONFIRMATION';
         this.loadTickets();
-      }
+      },
+      error:()=>{ this.sendingTicket=false; alert('Could not submit the ticket. Please check the attachment and retry.'); }
     });
   }
 
@@ -550,15 +560,18 @@ export class CustomerProfileComponent implements OnInit {
     this.themeService.toggleTheme();
   }
 
+  emailError = '';
+
   onSaveProfile(): void {
+    this.emailError = '';
     const email = (this.editForm.email || '').trim();
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    this.editForm.email = email;
     if (!email) {
-      alert('Email address is required.');
+      this.emailError = 'Email address is required.';
       return;
     }
-    if (!emailRegex.test(email)) {
-      alert('Please enter a valid email address (e.g., name@example.com).');
+    if (!validEmail(email)) {
+      this.emailError = 'Enter a valid email address, such as name@example.com.';
       return;
     }
     this.customerProfile = { ...this.customerProfile, ...this.editForm };

@@ -166,7 +166,7 @@
       <p *ngIf="errorMessage && filteredMachinery.length">{{errorMessage}}</p>
       <div class="cb-machinery-grid">
         <div *ngFor="let m of filteredMachinery" class="cb-machinery-card" (click)="selectMachineryCard(m)">
-          <div class="cb-m-icon">🚜</div>
+          <div class="cb-m-icon">@if(m.image){<img [src]="m.image" (error)="m.image = ''" width="48" height="48" style="object-fit:contain" alt="">} @else {🚜}</div>
           <strong>{{ m.name }}</strong>
         </div>
       </div>
@@ -191,6 +191,7 @@
         <div *ngFor="let v of variants" class="cb-variant-card" [class.selected]="selectedVariant.id === v.id"
           (click)="selectedVariant = v">
           <span *ngIf="selectedVariant.id === v.id" class="cb-selected-ribbon">SELECTED</span>
+          <img *ngIf="v.imageUrl" [src]="v.imageUrl" (error)="v.imageUrl = ''" width="38" height="38" style="object-fit:contain" alt="">
           <div class="cb-radio" [class.checked]="selectedVariant.id === v.id"></div>
           <div class="cb-v-info">
             <strong>{{ v.name }}</strong>

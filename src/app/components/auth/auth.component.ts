@@ -1,3 +1,4 @@
+import { validEmail } from '../../core/email-validation';
 import { Component, inject, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -247,6 +248,11 @@ export class AuthComponent implements OnInit, OnDestroy {
   }
 
   submitProfile(): void {
+    this.profileData.email = (this.profileData.email || '').trim();
+    if (this.profileData.email && !validEmail(this.profileData.email)) {
+      this.errorMessage = 'Enter a valid email address, such as name@example.com.';
+      return;
+    }
     if (!this.profileData.fullName || !this.profileData.email) {
       this.errorMessage = 'Please fill out Full Name and Email Address';
       return;

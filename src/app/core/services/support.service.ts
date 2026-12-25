@@ -1,7 +1,7 @@
 import { Injectable, inject, PLATFORM_ID } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { Observable, of } from 'rxjs';
+import { Observable, of, switchMap, throwError } from 'rxjs';
 import { catchError } from 'rxjs/operators';
 import { environment } from '../../../environments/environment';
 import { AuthService } from './auth.service';
@@ -126,53 +126,22 @@ export class SupportService {
     );
   }
 
-  createTicket(
-    category: string,
-    subject: string,
-    description: string,
-    priority: string = 'MEDIUM',
-    attachmentUrl?: string,
-    attachmentName?: string
-  ): Observable<any> {
-    const newId = Date.now();
-    const newTicket: SupportTicket = {
-      id: newId,
-      ticketNumber: 'INC-' + Math.floor(1000 + Math.random() * 9000),
-      category,
-      subject,
-      description,
-      priority: priority as any,
-      status: 'OPEN',
-      createdAt: 'Just now',
-      attachmentUrl,
-      attachmentName
-    };
-    this.mockTickets.unshift(newTicket);
-    this.mockMessages[newId] = [
-      {
-        id: 'msg-' + newId,
-        ticketId: newId,
-        senderRole: 'CUSTOMER',
-        message: description,
-        attachmentUrl,
-        attachmentName,
-        createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      }
-    ];
-
-    if (!isPlatformBrowser(this.platformId) || !this.authService.getAccessToken()) {
-      return of({ success: true, data: newTicket });
-    }
-
-    return this.http.post<any>(`${this.baseUrl}/api/v1/support/tickets`, {
-      category,
-      subject,
-      description,
-      priority,
-      attachmentUrl,
-      attachmentName
-    }).pipe(
-      catchError(() => of({ success: true, data: newTicket }))
+  createTicket(category:string, subject:string, description:string, priority:string='MEDIUM', file?: File): Observable<any> {
+    const send = (attachmentUrl?:string) => this.http.post<any>(this.baseUrl+'/api/v1/support/tickets',{
+      category,subject,description,priority,attachmentUrl,attachmentName:file?.name
+    });
+    if (!file) return send();
+    const user = this.authService.getUser();
+    const id = user?.id || user?.userId;
+    if (!id || !this.authService.getAccessToken()) return throwError(()=>new Error('Sign in to attach a file'));
+    const form = new FormData();
+    form.append('file',file);
+    form.append('entityType','CUSTOMER');
+    form.append('entityId',String(id));
+    form.append('documentType','SUPPORT_ATTACHMENT');
+    return this.http.post<any>(this.baseUrl+'/api/v1/documents/upload',form).pipe(
+      switchMap(res=>res?.success && res.data?.id ? send('/api/v1/documents/download/'+res.data.id)
+        : throwError(()=>new Error('Attachment upload failed')))
     );
   }
 
